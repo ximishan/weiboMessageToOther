@@ -86,7 +86,7 @@
     "reply_link_when_long": true,
     "browser": {
       "timeout": 180,
-      "auto_post": false,
+      "auto_post": true,
       "min_interval_sec": 180,
       "max_interval_sec": 300,
       "daily_max": 10

@@ -746,7 +746,7 @@ def api_xq_next():
     """脚本轮询：有任务就 claim 走并返回，没有就回 job=null。
 
     节流挡在这里而不是脚本里：脚本只是轮询，服务端不给 job 它就什么都不做。
-    x.browser.auto_post=false 时只回心跳、一条都不发（想临时停发就改这个）。
+    x.browser.auto_post=false 时只回心跳、一条都不发（只有「停止任务」会关闸）。
     """
     q = _xq()
     try:
@@ -852,8 +852,10 @@ def api_task_start():
     # 记住这次任务：重启后管理页预填、watch 自动恢复执行
     upd["runtime"] = {"last_task": {"url": str(raw).strip(), "uid": uid,
                                     "at": int(time.time())}}
+    # 开始任务即自动发 X：不再有手动开关，点开始就开闸
+    upd["x"] = {"browser": {"auto_post": True}}
     save_cfg(upd)
-    log.info("任务控制：开始 UID=%s（%s），已记住本次任务", uid,
+    log.info("任务控制：开始 UID=%s（%s），已记住本次任务，自动发帖已开", uid,
              "新增监控" if added else "已在监控列表")
 
     # 幂等：已在跑就跳过，不会起第二个 watcher
@@ -948,7 +950,7 @@ def api_config_get():
         "auto_transfer": c["netdisk"].get("auto_transfer", True),
         "dry_run": c["runtime"].get("dry_run", False),
         "template": c["x"].get("template", ""),
-        "auto_post": bool(c["x"].get("browser", {}).get("auto_post", False)),
+        "auto_post": bool(c["x"].get("browser", {}).get("auto_post", True)),
         "x_min_interval_sec": int(c["x"].get("browser", {}).get("min_interval_sec", 180) or 0),
         "x_max_interval_sec": int(c["x"].get("browser", {}).get("max_interval_sec", 0) or 0),
         "x_daily_max": int(c["x"].get("browser", {}).get("daily_max", 10) or 0),
@@ -1128,8 +1130,12 @@ def _auto_resume_watch() -> None:
         if not uid:
             return
         uids = C.weibo_uids(c)
+        # 恢复上次任务时同样自动开闸，「开始即自动发」，无需另点开关
         if uid not in uids:
-            save_cfg({"weibo": {"uids": uids + [uid]}})
+            save_cfg({"weibo": {"uids": uids + [uid]},
+                     "x": {"browser": {"auto_post": True}}})
+        else:
+            save_cfg({"x": {"browser": {"auto_post": True}}})
         ps1 = ROOT / "tools" / "start_bg.ps1"
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         r = subprocess.run(

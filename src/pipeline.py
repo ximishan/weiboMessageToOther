@@ -517,7 +517,7 @@ class Pipeline:
         rows = self.store.pending_posts(limit=max_posts, since_ts=cutoff)
 
         if not rows:
-            auto = (self.cfg.get("x", {}).get("browser") or {}).get("auto_post", False)
+            auto = (self.cfg.get("x", {}).get("browser") or {}).get("auto_post", True)
             log.info("没有待处理帖子 → 本轮不转存、不入队、不发帖（自动发帖=%s）",
                      "开" if auto else "关")
         for row in rows:

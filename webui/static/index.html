@@ -287,7 +287,7 @@
         <label class="switch"><input type="checkbox" id="autoResume" checked><span>重启后自动执行上次任务</span></label>
       </div>
       <p style="margin:6px 0 0;color:var(--muted);font-size:12px">
-        停止 = 停掉抓取 + 关掉发帖闸；<b>队列里已转存好的任务一条不删</b>，已取走的那条退回待发，恢复后按 3~5 分钟节奏继续。
+        开始任务后自动抓取、自动转存、按 3~5 分钟自动发 X，无需另外开闸。停止 = 停掉抓取与发帖；<b>队列里已转存好的任务一条不删</b>，恢复后接着发。
       </p>
       <pre class="log show" id="taskLog">点击「刷新日志」查看运行细节…</pre>
     </div>
@@ -599,7 +599,6 @@ uid:5555555555"></textarea>
           <label class="lbl" title="每天最多发几条，0 = 不限">X 每日上限</label>
           <input type="number" id="cXDaily" step="1" min="0" max="1000">
         </div>
-        <label class="switch"><input type="checkbox" id="cXAuto"><span>自动发 X</span></label>
       </div>
       <div class="row" style="margin-top:14px">
         <label class="switch"><input type="checkbox" id="cWm"><span>擦除图片水印</span></label>
@@ -1338,7 +1337,6 @@ async function loadConfig() {
   if ($('#cXMin')) $('#cXMin').value = c.x_min_interval_sec;
   if ($('#cXMax')) $('#cXMax').value = c.x_max_interval_sec;
   if ($('#cXDaily')) $('#cXDaily').value = c.x_daily_max;
-  if ($('#cXAuto')) $('#cXAuto').checked = !!c.auto_post;
   const lt = c.last_task || {};
   if ($('#taskUrl') && lt.url && !$('#taskUrl').value) $('#taskUrl').value = lt.url;
   if ($('#lastTaskLine')) $('#lastTaskLine').textContent =
@@ -1364,7 +1362,6 @@ $('#btnCfgSave').onclick = async () => {
     x_min_interval_sec: parseInt($('#cXMin') ? $('#cXMin').value : 180) || 0,
     x_max_interval_sec: parseInt($('#cXMax') ? $('#cXMax').value : 300) || 0,
     x_daily_max: parseInt($('#cXDaily') ? $('#cXDaily').value : 10) || 0,
-    auto_post: $('#cXAuto').checked,
     auto_resume_last_task: $('#autoResume').checked,
     remove_watermark: $('#cWm').checked,
     auto_transfer: $('#cAuto').checked
