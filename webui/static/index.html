@@ -277,6 +277,10 @@
         <button id="btnTaskLog" style="align-self:flex-end">刷新日志</button>
       </div>
       <p class="mono" id="taskResult" style="margin:10px 0 0;color:var(--muted);font-size:12px">—</p>
+      <p class="mono" id="lastTaskLine" style="margin:6px 0 0;color:var(--muted);font-size:12px">上次任务：—</p>
+      <div class="row" style="margin-top:8px">
+        <label class="switch"><input type="checkbox" id="autoResume" checked><span>重启后自动执行上次任务</span></label>
+      </div>
       <p style="margin:6px 0 0;color:var(--muted);font-size:12px">
         停止 = 停掉抓取 + 关掉发帖闸；<b>队列里已转存好的任务一条不删</b>，已取走的那条退回待发，恢复后按 3~5 分钟节奏继续。
       </p>
@@ -494,7 +498,10 @@
     <div class="card-h">
       <h2>X 发帖队列</h2>
       <span class="hint">每条已转存内容的发帖结果；停止任务不会删除这里的记录</span>
-      <div class="right"><button id="btnXqRefresh">刷新</button></div>
+      <div class="right">
+        <button id="btnXqRefresh">刷新</button>
+        <button id="btnXqClear">清空发布记录</button>
+      </div>
     </div>
     <div class="card-b">
       <p class="mono" id="xqStat" style="margin:0 0 12px;color:var(--muted);font-size:12px">—</p>
@@ -1300,6 +1307,12 @@ async function loadXq(reset = true) {
   if (tip) tip.textContent = xqMore ? '继续往下拖，自动加载更早的记录…' : '已经到底了';
 }
 $('#btnXqRefresh').onclick = () => loadXq(true);
+$('#btnXqClear').onclick = async () => {
+  if (!confirm('清空全部 X 发布记录？只删队列记录，不影响已抓取的帖子。')) return;
+  const d = await api('/api/xq/clear', {method: 'POST', body: JSON.stringify({confirm: true})});
+  toast(d.ok ? d.msg : (d.msg || '清空失败'), !d.ok);
+  if (d.ok) loadXq(true);
+};
 // 页面往下拖到底就接着加载，不设固定分页；日志区也跟着页面滚，不做内层滚动
 window.addEventListener('scroll', () => {
   const panel = document.querySelector('[data-panel="xq"]');
@@ -1321,6 +1334,11 @@ async function loadConfig() {
   if ($('#cXMax')) $('#cXMax').value = c.x_max_interval_sec;
   if ($('#cXDaily')) $('#cXDaily').value = c.x_daily_max;
   if ($('#cXAuto')) $('#cXAuto').checked = !!c.auto_post;
+  const lt = c.last_task || {};
+  if ($('#taskUrl') && lt.url && !$('#taskUrl').value) $('#taskUrl').value = lt.url;
+  if ($('#lastTaskLine')) $('#lastTaskLine').textContent =
+    lt.uid ? `上次任务：UID ${lt.uid}${lt.url ? ' · ' + lt.url : ''}` : '上次任务：—';
+  if ($('#autoResume')) $('#autoResume').checked = c.auto_resume_last_task !== false;
   $('#cWm').checked = !!c.remove_watermark;
   $('#cAuto').checked = !!c.auto_transfer;
   const xMode = c.has_x_cookie ? 'X cookie' : (c.has_x_oauth ? 'X OAuth1' : 'X 未配置');
@@ -1342,6 +1360,7 @@ $('#btnCfgSave').onclick = async () => {
     x_max_interval_sec: parseInt($('#cXMax') ? $('#cXMax').value : 300) || 0,
     x_daily_max: parseInt($('#cXDaily') ? $('#cXDaily').value : 10) || 0,
     auto_post: $('#cXAuto').checked,
+    auto_resume_last_task: $('#autoResume').checked,
     remove_watermark: $('#cWm').checked,
     auto_transfer: $('#cAuto').checked
   };

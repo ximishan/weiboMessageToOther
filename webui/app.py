@@ -848,9 +848,13 @@ def api_task_start():
     cfg = C.load()
     uids = C.weibo_uids(cfg)
     added = uid not in uids
-    if added:
-        save_cfg({"weibo": {"uids": uids + [uid]}})
-    log.info("任务控制：开始 UID=%s（%s）", uid, "新增监控" if added else "已在监控列表")
+    upd: dict = {"weibo": {"uids": uids + [uid]}}
+    # 记住这次任务：重启后管理页预填、watch 自动恢复执行
+    upd["runtime"] = {"last_task": {"url": str(raw).strip(), "uid": uid,
+                                    "at": int(time.time())}}
+    save_cfg(upd)
+    log.info("任务控制：开始 UID=%s（%s），已记住本次任务", uid,
+             "新增监控" if added else "已在监控列表")
 
     # 幂等：已在跑就跳过，不会起第二个 watcher
     try:
@@ -938,6 +942,8 @@ def api_config_get():
         "max_age_minutes": w.get("max_age_minutes", 10),
         "publish_max_age_minutes": w.get("publish_max_age_minutes", 0),
         "poll_interval": c["runtime"].get("poll_interval", 120),
+        "last_task": c["runtime"].get("last_task") or {},
+        "auto_resume_last_task": c["runtime"].get("auto_resume_last_task", True),
         "remove_watermark": c["media"].get("remove_watermark", False),
         "auto_transfer": c["netdisk"].get("auto_transfer", True),
         "dry_run": c["runtime"].get("dry_run", False),
@@ -998,6 +1004,8 @@ def api_config_set():
         upd.setdefault("weibo", {})["publish_max_age_minutes"] = max(0.0, v)
     if "poll_interval" in body:
         upd.setdefault("runtime", {})["poll_interval"] = max(60, int(float(body["poll_interval"])))
+    if "auto_resume_last_task" in body:
+        upd.setdefault("runtime", {})["auto_resume_last_task"] = bool(body["auto_resume_last_task"])
     # X 发帖间隔：服务端节流，两条之间随机隔 min~max 秒；max=0 表示固定 min
     xkeys = ("auto_post", "x_min_interval_sec", "x_max_interval_sec", "x_daily_max")
     xb = upd.setdefault("x", {}).setdefault("browser", {}) if any(k in body for k in xkeys) else {}
@@ -1082,6 +1090,54 @@ def api_crawl_test():
         })
     finally:
         p.close()
+
+
+@app.post("/api/xq/clear")
+def api_xq_clear():
+    """清空发布记录，供重新测试；只删 x_jobs，不动已抓取的帖子。"""
+    body = request.get_json(silent=True) or {}
+    if not body.get("confirm"):
+        return jsonify({"ok": False, "msg": "需要 confirm=true"}), 400
+    q = _xq()
+    try:
+        n = q.clear(keep_done=False)
+    finally:
+        q.close()
+    log.info("任务控制：清空 X 发布记录 %d 条", n)
+    return jsonify({"ok": True, "deleted": n, "msg": f"已清空 {n} 条发布记录"})
+
+
+def _auto_resume_watch() -> None:
+    """管理页启动时恢复上次任务：确保 UID 在监控列表、watch 在跑、立即抓一轮。"""
+    try:
+        c = C.load()
+        if not c["runtime"].get("auto_resume_last_task", True):
+            return
+        last = c["runtime"].get("last_task") or {}
+        uid = C.norm_uid(last.get("uid") or last.get("url") or "")
+        if not uid:
+            return
+        uids = C.weibo_uids(c)
+        if uid not in uids:
+            save_cfg({"weibo": {"uids": uids + [uid]}})
+        ps1 = ROOT / "tools" / "start_bg.ps1"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(ps1), "-Target", "watch"],
+            capture_output=True, text=True, timeout=30, creationflags=flags)
+        out = (r.stdout or "").strip()
+        # 刚起的 watch 本来第一圈就是立即抓；只有它本来就在跑（休眠中）才需要唤醒
+        if "already-running" in out:
+            wake = C.data_root(C.load()) / "run_now.flag"
+            wake.parent.mkdir(parents=True, exist_ok=True)
+            wake.write_text(str(int(time.time())), encoding="utf-8")
+        log.info("重启自动恢复上次任务：UID=%s（%s）", uid, out or "watch 已就绪")
+    except Exception as e:
+        log.warning("自动恢复上次任务失败：%s", e)
+
+
+_auto_resume_watch()
 
 
 def main() -> int:

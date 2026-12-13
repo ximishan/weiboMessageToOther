@@ -101,7 +101,9 @@
     "log": "data/run.log",
     "poll_interval": 120,
     "jitter": 10,
-    "dry_run": false
+    "dry_run": false,
+    "auto_resume_last_task": true,
+    "last_task": {}
   },
   "webui": {
     "host": "127.0.0.1",

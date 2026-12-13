@@ -585,6 +585,9 @@ class Pipeline:
         wake = C.data_root(self.cfg) / "run_now.flag"
         log.info("开始轮询：每 %ds（抖动 %ds）一轮，只处理最近 %g 分钟的内容",
                  interval, jitter, window)
+        last = (self.cfg.get("runtime") or {}).get("last_task") or {}
+        if last.get("uid"):
+            log.info("自动恢复上次任务：UID=%s（%s）", last.get("uid"), last.get("url") or "—")
         while True:
             # 每轮重读配置：管理页改了间隔 / 时间窗 / 请求间隔，下一轮就生效
             try:
