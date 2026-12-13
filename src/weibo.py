@@ -132,12 +132,18 @@ def html_body_and_links(raw: str) -> tuple[str, list[str]]:
 
 
 def parse_time(s: str) -> int:
-    for fmt in ("%a %b %d %H:%M:%S %z %Y", "%Y-%m-%d %H:%M"):
+    """created_at → unix 秒。解析不出来返回 0（**不要**回落到当前时间）。
+
+    回落成 now 会让一条三年前的老帖在时间窗判定里冒充「刚刚发布」，
+    这正是「队列里冒出 80 分钟前旧帖」的根因之一；未知时间一律当 0，
+    由调用方按「不在窗口内」处理。
+    """
+    for fmt in ("%a %b %d %H:%M:%S %z %Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
         try:
             return int(datetime.strptime(s, fmt).timestamp())
         except (ValueError, TypeError):
             continue
-    return int(time.time())
+    return 0
 
 
 class WeiboClient:
@@ -286,7 +292,9 @@ class WeiboClient:
                 mid = str(mb.get("mid") or "")
                 ts = parse_time(mb.get("created_at", ""))
                 out.append(mb)
-                if mid in known_mids or (stop_before_ts and ts and ts <= stop_before_ts):
+                # 时间解析不出来的（ts=0）按「已过期」算：宁可不抓，也不能把
+                # 一条时间未知的老帖当成窗口内的新帖放进来。
+                if mid in known_mids or (stop_before_ts and (not ts or ts < stop_before_ts)):
                     stale += 1
             if stale >= len(fresh):
                 break

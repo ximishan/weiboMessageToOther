@@ -68,10 +68,17 @@ class Pipeline:
             raise RuntimeError("config.weibo.uids 未配置：填微博数字 UID 或 'uid:xxx' 主页地址")
 
         max_parse = int(w.get("max_parse", 30))
-        # 只抓最近 N 分钟：轮询再密也不会把半年前的旧帖捞进来重发一遍。
-        # 0 或负数 = 不限制。
+        # 时间窗是唯一判据：只抓发布时间在 [now - max_age_minutes, now] 里的微博。
+        # 例：max_age_minutes=10、现在 20:30 → 只认 20:20 之后发的帖，更早的一律不抓。
+        # 0 或负数 = 不限制（会把整页历史都当新帖，慎用）。
         max_age = float(w.get("max_age_minutes", 10) or 0)
         cutoff = int(time.time() - max_age * 60) if max_age > 0 else 0
+        if cutoff:
+            log.info("抓取窗口：%s ~ %s（最近 %g 分钟）",
+                     time.strftime("%H:%M:%S", time.localtime(cutoff)),
+                     time.strftime("%H:%M:%S"), max_age)
+        else:
+            log.warning("max_age_minutes=0：未启用时间窗，将按「库里没见过的 mid」抓取")
         new_posts: list[Post] = []
         for uid in uids:
             # Referer 按账号走，服务端会据此判断来源页，串号容易被判异常
@@ -91,20 +98,19 @@ class Pipeline:
         return new_posts
 
     def _collect_one(self, uid: str, max_parse: int, cutoff: int = 0) -> list[Post]:
-        """抓单个账号。
+        """抓单个账号：**严格按时间窗**取帖。
 
-        判定「新」只看 mid 在库里有没有过，**不按固定时间窗砍**。
-        原因：博主发帖间隔十几分钟到几小时不等，按窗口砍等于「超过 15 分钟就当没发生」，
-        轮询再密也永远抓不到。时间只用于冷启动限量和日志展示。
+        规则只有一条 —— 微博发布时间必须落在 [cutoff, now] 里（cutoff = now - N 分钟）。
+        窗口外的帖一律不抓、不入库、不进队列，所以「库里没见过的 mid」也不再等于要发：
+        第一次跑、换号、脚本离线几天后重新上线，都不会把老帖捞出来补发。
+        分页靠 stop_before_ts 截断：翻到第一条比窗口还老的帖就停，不再往下拉历史。
         置顶帖在 timeline() 里已剔除，否则它永远排第一、永远被当最新。
         """
         w = self.cfg["weibo"]
-        has_state = bool(self.store.latest_mid(uid))
         stats: dict = {}
-        # 有水位就只翻第一页：这一页就是「他最近发的 20 来条」，够判有没有新帖。
-        # 翻到第 2、3 页只会把几天前的老帖当积压捞进来，那正是「像在爬主页」的来源。
-        pages = 1 if has_state else int(w.get("max_pages", 3))
-        raw = self.wb.timeline(uid, max_pages=pages, stats=stats)
+        # 翻页上限只是兜底；真正决定抓多少的是时间窗，stop_before_ts 一到就停
+        pages = max(1, int(w.get("max_pages", 3) or 3))
+        raw = self.wb.timeline(uid, max_pages=pages, stop_before_ts=cutoff, stats=stats)
         top_skipped = int(stats.get("top_skipped") or 0)
         if not raw:
             log.info("账号 %s：没有可抓的微博（置顶跳过 %d 条）", uid, top_skipped)
@@ -117,28 +123,35 @@ class Pipeline:
         anchor = (time.strftime("%m-%d %H:%M", time.localtime(newest_ts))
                   if newest_ts else "时间未知")
 
+        def ts_of(mb: dict) -> int:
+            return parse_time(mb.get("created_at", ""))
+
+        # 窗口外的一律丢弃（ts=0 的时间未知帖也丢：宁可不发，也不发一条说不清年龄的帖）
+        if cutoff:
+            out_of_window = [mb for mb in raw if ts_of(mb) < cutoff]
+            raw = [mb for mb in raw if ts_of(mb) >= cutoff]
+            if out_of_window:
+                log.info("账号 %s：窗口外丢弃 %d 条（早于 %s）",
+                         uid, len(out_of_window),
+                         time.strftime("%H:%M", time.localtime(cutoff)))
+        if not raw:
+            log.info("账号 %s：最近 %g 分钟内没有新微博（最新一条 %s，%s 分钟前）",
+                     uid, float(w.get("max_age_minutes", 10) or 0), anchor, age_min)
+            return []
+
+        # 窗口内还要去重：同一 mid 不重复处理（上一轮已抓过的）
         unseen = [mb for mb in raw
                   if str(mb.get("mid") or "") and not self.store.seen(str(mb.get("mid")))]
         # raw 已是发布倒序，unseen 保持这个顺序：先出「他最新发布的那条」，
         # 积压的老帖排在后面慢慢补，不能反过来先补旧的、让最新那条一直排队。
 
-        if not has_state:
-            cap = max(1, int(w.get("bootstrap_max_posts", 3) or 3))
-            cand = unseen[-cap:]
-            if cutoff:                       # 首次运行可再用时间窗兜一层，但至少留最新一条
-                keep = [mb for mb in cand
-                        if (parse_time(mb.get("created_at", "")) or 0) >= cutoff]
-                cand = keep or cand[-1:]
-            log.info("账号 %s：首次抓取，只取最新 %d 条", uid, len(cand))
-            unseen = cand
-        else:
-            cap = max(1, int(w.get("max_new_per_round", 5) or 5))
-            if len(unseen) > cap:
-                log.info("账号 %s：积压 %d 条，本轮先发最新 %d 条，其余留到后面几轮",
-                         uid, len(unseen), cap)
-                unseen = unseen[:cap]
+        # 窗口内的新帖全要：不再用 max_new_per_round 砍成「每轮只发最新 1 条」。
+        # 时间窗已经是更严格的闸门（10 分钟窗 + 2 分钟轮询，窗口里最多也就几条）。
+        if not unseen:
+            log.info("账号 %s：窗口内 %d 条全部已处理过", uid, len(raw))
+            return []
 
-        log.info("账号 %s：最新发布 %s（%d 分钟前），置顶跳过 %d 条，本轮抓 %d 条",
+        log.info("账号 %s：最新发布 %s（%d 分钟前），置顶跳过 %d 条，窗口内新帖 %d 条",
                  uid, anchor, age_min, top_skipped, len(unseen))
 
         out: list[Post] = []
@@ -366,10 +379,12 @@ class Pipeline:
     def run_once(self, max_posts: int = 10) -> list[Result]:
         results: list[Result] = []
         # 发布窗口 publish_max_age_minutes：只发这个时间窗内博主新发的帖。
-        # 设成 0 会把库里所有积压（哪怕是 80 分钟前的）一次性发出去 —— 脚本离线
-        # 期间攒下的旧帖会在脚本上线那一刻连发成一片，既像 spam 又不是用户想要的内容。
-        # 窗口外的旧帖直接标 expired，不参与发布。
+        # 抓取阶段已经按 max_age_minutes 卡过一遍，这里是第二道闸：
+        # 脚本离线 / 被节流挡住期间攒下的旧帖，窗口一过就直接标 expired，
+        # 不会在脚本重新上线那一刻连发成一片。0 = 回落用抓取窗口。
         pub_age = float(self.cfg["weibo"].get("publish_max_age_minutes", 0) or 0)
+        if pub_age <= 0:
+            pub_age = float(self.cfg["weibo"].get("max_age_minutes", 0) or 0)
         cutoff = int(time.time() - pub_age * 60) if pub_age > 0 else 0
         dead = self.store.expire_posts(cutoff) if cutoff else 0
         if dead:

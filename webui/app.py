@@ -827,8 +827,6 @@ def api_config_get():
         "max_pages": w.get("max_pages", 3),
         "max_parse": w.get("max_parse", 30),
         "max_age_minutes": w.get("max_age_minutes", 10),
-        "bootstrap_max_posts": w.get("bootstrap_max_posts", 3),
-        "max_new_per_round": w.get("max_new_per_round", 5),
         "publish_max_age_minutes": w.get("publish_max_age_minutes", 0),
         "poll_interval": c["runtime"].get("poll_interval", 120),
         "remove_watermark": c["media"].get("remove_watermark", False),
@@ -872,16 +870,17 @@ def api_config_set():
         # 请求间隔允许小数，压到 0.5 以下基本等于自我风控
         upd.setdefault("weibo", {})["min_interval"] = max(0.5, float(body["min_interval"]))
     if "max_age_minutes" in body:
-        # 只用于「第一次抓这个号」时的回溯范围；之后按「库里没见过的 mid」判新帖
+        # 抓取时间窗：只抓「现在 - N 分钟」之后发布的微博，窗口外一律不抓不入库
         v = float(body["max_age_minutes"])
         upd.setdefault("weibo", {})["max_age_minutes"] = max(1.0, v) if v > 0 else 0
     if "bootstrap_max_posts" in body:
+        # 已停用（时间窗取代了「首次只取 N 条」），保留只为兼容旧前端
         upd.setdefault("weibo", {})["bootstrap_max_posts"] = max(1, int(float(body["bootstrap_max_posts"])))
     if "max_new_per_round" in body:
-        # 一轮最多处理几条新帖：1 = 每轮只发最新那条，调大就是补发积压
+        # 已停用（窗口内新帖全处理），保留只为兼容旧配置写入
         upd.setdefault("weibo", {})["max_new_per_round"] = max(1, int(float(body["max_new_per_round"])))
     if "publish_max_age_minutes" in body:
-        # 发布队列的兜底：0 = 不判死（推荐），>0 = 压超过这么多分钟就不发了
+        # 发布窗口的第二道闸：0 = 跟随 max_age_minutes；>0 = 压超过这么多分钟就不发了
         v = float(body["publish_max_age_minutes"])
         upd.setdefault("weibo", {})["publish_max_age_minutes"] = max(0.0, v)
     if "poll_interval" in body:

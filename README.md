@@ -167,7 +167,7 @@ developer.x.com 建 App，权限设 **Read and Write**，拿四项填进 `x.oaut
 > **实测教训**：脚本装上后曾在 2 分半钟里连发 11 条（间隔 10~30 秒），典型 spam 节奏。
 > 所以默认 `auto_post: false`，`min_interval_sec: 600`，`daily_max: 10`。别为了快把它调小。
 
-另外 `weibo.publish_max_age_minutes` 控制**发布窗口**：只发博主 N 分钟内新发的帖，窗口外的积压直接标 `expired` 不参与发布。设 `0` = 不判死（会把库里所有积压一起发出去，慎用）。
+另外 `weibo.publish_max_age_minutes` 是**发布窗口**（第二道闸）：抓进来的帖压在库里超过 N 分钟还没发出去，就直接标 `expired` 不再发布。设 `0` = 跟随 `max_age_minutes`。
 
 ---
 
@@ -253,10 +253,8 @@ python run.py test-netdisk "https://pan.quark.cn/s/xxx" --code 6x9k
 | `min_interval` | `1.2` | 请求间隔秒数，别调太小 |
 | `only_with_netdisk` | `true` | 只要带网盘链接的微博 |
 | `max_parse` | `30` | 每个账号的解析上限（按账号算，不是总数） |
-| `max_age_minutes` | `10` | **只影响首次抓取**的回溯范围，日常轮询不看它 |
-| `bootstrap_max_posts` | `3` | 第一次抓某个号时只取最新 N 条，避免把历史全灌进来 |
-| `max_new_per_round` | `1` | 一轮最多处理几条新帖。`1` = 每轮只发最新那条 |
-| `publish_max_age_minutes` | `10` | **发布窗口**。`0` = 不判死（会把积压一起发出去）；`>0` = 压超过 N 分钟就不发了 |
+| `max_age_minutes` | `10` | **抓取时间窗**。只抓发布时间在「现在 − N 分钟」之后的微博；例：10 分钟、现在 20:30 → 只认 20:20 之后发的帖，更早的一律不抓不入库。`0` = 不限（会把整页历史当新帖，慎用） |
+| `publish_max_age_minutes` | `10` | **发布窗口**（第二道闸）。抓进来的帖压在库里超过 N 分钟还没发出去就直接标 `expired`。`0` = 跟随 `max_age_minutes` |
 
 ### `media` — 图片
 
@@ -331,7 +329,7 @@ python run.py test-netdisk "https://pan.quark.cn/s/xxx" --code 6x9k
 | `data_root` | `"D:/weibo-x-pipeline"` | **数据库/日志/图片的根目录**。留空=都在项目根下 |
 | `db` | `"data/state.db"` | SQLite 状态库 |
 | `log` | `"data/run.log"` | 运行日志 |
-| `poll_interval` | `180` | 每轮间隔秒数，最小 60 |
+| `poll_interval` | `120` | 每轮间隔秒数，最小 60 |
 | `jitter` | `10` | 每轮随机多加 0~N 秒，避免机器般精准的节奏 |
 | `dry_run` | `false` | `true` = 不转存不发帖 |
 

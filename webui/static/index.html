@@ -515,12 +515,12 @@ uid:5555555555"></textarea>
           <input type="number" id="cPoll" step="30" min="60" max="3600">
         </div>
         <div class="field" style="max-width:180px">
-          <label class="lbl" title="只影响第一次抓这个号时的回溯范围。之后按「库里没见过的 mid」判断新帖，不看时间 —— 博主几小时才发一条也照样抓得到">首次回溯（分钟）</label>
+          <label class="lbl" title="抓取时间窗：只抓发布时间在「现在 - N 分钟」之后的微博。例：10 分钟、现在 20:30 → 只认 20:20 之后发的帖，更早的一律不抓">抓取时间窗（分钟）</label>
           <input type="number" id="cAge" step="1" min="1" max="1440">
         </div>
         <div class="field" style="max-width:180px">
-          <label class="lbl" title="一轮最多处理几条新帖。1 = 每轮只发最新那条；调大就是把积压一次补完">每轮最多新帖</label>
-          <input type="number" id="cNew" step="1" min="1" max="20">
+          <label class="lbl" title="已停用：窗口内的新帖全部处理，不再按条数砍。保留该项只为兼容旧配置">每轮最多新帖（已停用）</label>
+          <input type="number" id="cNew" step="1" min="1" max="20" disabled>
         </div>
       </div>
       <div class="row" style="margin-top:14px">
@@ -1144,12 +1144,11 @@ async function loadConfig() {
   if ($('#cParse')) $('#cParse').value = c.max_parse;
   if ($('#cPoll')) $('#cPoll').value = c.poll_interval;
   if ($('#cAge')) $('#cAge').value = c.max_age_minutes;
-  if ($('#cNew')) $('#cNew').value = c.max_new_per_round;
   $('#cWm').checked = !!c.remove_watermark;
   $('#cAuto').checked = !!c.auto_transfer;
   const xMode = c.has_x_cookie ? 'X cookie' : (c.has_x_oauth ? 'X OAuth1' : 'X 未配置');
   $('#cfgLine').textContent =
-    `${c.uid_count || 0} 个账号 · 每 ${c.poll_interval || 120}s 抓一次 · 每轮最多 ${c.max_new_per_round || 5} 条新帖 · ${xMode}`
+    `${c.uid_count || 0} 个账号 · 每 ${c.poll_interval || 120}s 抓一次 · 只抓最近 ${c.max_age_minutes || 10} 分钟内的微博 · ${xMode}`
     + (c.dry_run ? ' · dry-run' : '');
   const dr = $('#dataRootLine');
   if (dr) dr.textContent = `数据落点：${c.data_root || '—'}（库、日志、图片、cookies.txt 都在这里）`;
@@ -1162,7 +1161,6 @@ $('#btnCfgSave').onclick = async () => {
     max_parse: parseInt($('#cParse') ? $('#cParse').value : 30) || 30,
     poll_interval: parseInt($('#cPoll') ? $('#cPoll').value : 120) || 120,
     max_age_minutes: parseFloat($('#cAge') ? $('#cAge').value : 10) || 10,
-    max_new_per_round: parseInt($('#cNew') ? $('#cNew').value : 5) || 5,
     remove_watermark: $('#cWm').checked,
     auto_transfer: $('#cAuto').checked
   };

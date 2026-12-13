@@ -12,8 +12,6 @@
     "only_with_netdisk": true,
     "max_parse": 30,
     "max_age_minutes": 10.0,
-    "bootstrap_max_posts": 3,
-    "max_new_per_round": 1,
     "publish_max_age_minutes": 10.0
   },
   "media": {
@@ -96,7 +94,7 @@
     "data_root": "D:/weibo-x-pipeline",
     "db": "data/state.db",
     "log": "data/run.log",
-    "poll_interval": 180,
+    "poll_interval": 120,
     "jitter": 10,
     "dry_run": false
   },
