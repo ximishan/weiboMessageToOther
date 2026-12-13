@@ -501,20 +501,13 @@ class Pipeline:
     # ---------------- 轮次 ----------------
     def run_once(self, max_posts: int = 10) -> list[Result]:
         results: list[Result] = []
-        # 发布窗口 publish_max_age_minutes：只发这个时间窗内博主新发的帖。
-        # 抓取阶段已经按 max_age_minutes 卡过一遍，这里是第二道闸：
-        # 脚本离线 / 被节流挡住期间攒下的旧帖，窗口一过就直接标 expired，
-        # 不会在脚本重新上线那一刻连发成一片。0 = 回落用抓取窗口。
-        pub_age = float(self.cfg["weibo"].get("publish_max_age_minutes", 0) or 0)
-        if pub_age <= 0:
-            pub_age = float(self.cfg["weibo"].get("max_age_minutes", 0) or 0)
-        cutoff = int(time.time() - pub_age * 60) if pub_age > 0 else 0
-        dead = self.store.expire_posts(cutoff) if cutoff else 0
-        if dead:
-            log.info("过期 %d 条超过 %g 分钟仍未处理的帖（不会发布）", dead, pub_age)
+        # 发布只负责发布，不看帖子的发布时间。
+        # 时间窗只在抓取阶段生效（max_age_minutes）：决定哪些微博算「新内容」入库。
+        # 一旦入库，就按入库先后依次转存、入队、发出去，压多久都照发。
+        # 节流由发帖间隔（x.browser.min/max_interval_sec）控制，不再靠时间窗砍队列。
         new_posts = self.collect()
         self.ingest(new_posts)
-        rows = self.store.pending_posts(limit=max_posts, since_ts=cutoff)
+        rows = self.store.pending_posts(limit=max_posts)
 
         if not rows:
             auto = (self.cfg.get("x", {}).get("browser") or {}).get("auto_post", True)

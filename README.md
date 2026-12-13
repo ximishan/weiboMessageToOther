@@ -203,7 +203,7 @@ developer.x.com 建 App，权限设 **Read and Write**，拿四项填进 `x.oaut
 > **实测教训**：脚本装上后曾在 2 分半钟里连发 11 条（间隔 10~30 秒），典型 spam 节奏。
 > 所以默认 `auto_post: false`，`min_interval_sec: 180`，`max_interval_sec: 300`，`daily_max: 10`。别为了快把它调小。
 
-另外 `weibo.publish_max_age_minutes` 是**发布窗口**（第二道闸）：抓进来的帖压在库里超过 N 分钟还没发出去，就直接标 `expired` 不再发布。设 `0` = 跟随 `max_age_minutes`。
+**发布不看时间。** 时间窗只管抓取（`weibo.max_age_minutes` 决定哪些新微博入库），帖子一旦入库就按先后依次转存、入队、发出去，压再久也照发。发布节奏只由 `x.browser.min/max_interval_sec` 控制，不再有「发布窗口」这道闸。
 
 ---
 
@@ -290,7 +290,6 @@ python run.py test-netdisk "https://pan.quark.cn/s/xxx" --code 6x9k
 | `only_with_netdisk` | `true` | 只要带网盘链接的微博 |
 | `max_parse` | `30` | 每个账号的解析上限（按账号算，不是总数） |
 | `max_age_minutes` | `10` | **抓取时间窗**。只抓发布时间在「现在 − N 分钟」之后的微博；例：10 分钟、现在 20:30 → 只认 20:20 之后发的帖，更早的一律不抓不入库。`0` = 不限（会把整页历史当新帖，慎用） |
-| `publish_max_age_minutes` | `10` | **发布窗口**（第二道闸）。抓进来的帖压在库里超过 N 分钟还没发出去就直接标 `expired`。`0` = 跟随 `max_age_minutes` |
 | `digest_max_entries` | `5` | 汇总帖一轮最多处理几个条目。`0` = 不限。超出的条目照样落库排队，下一轮接着发 |
 | `digest_strict_titles` | `false` | 剧名判重口径。`false` = 有书名号认书名号，没有书名号的条目去掉集数/备注后按剧名本体判重；`true` = 只认书名号，没书名号的一律不判重 |
 
@@ -340,7 +339,7 @@ python -u tools/run_digest.py --url https://weibo.com/u/7982893314/RvIYnm1Uq    
 "x": { "browser": { "min_interval_sec": 180, "max_interval_sec": 300 } }  // 两条之间随机隔 3~5 分钟
 ```
 
-汇总子条目不受 10 分钟发布窗口约束（它们靠节流排队，不靠时间窗）。
+所有入库帖子的发布都不看时间，节奏统一由发帖间隔控制。
 
 
 ### `media` — 图片
@@ -639,7 +638,7 @@ SELECT mid, provider, url, transfer_url, status, msg FROM netdisk_links;
 SELECT id, mid, status, result_url, error FROM x_jobs ORDER BY id DESC LIMIT 20;
 ```
 
-**`posts.status`**：`new` 待处理 / `skipped` 无网盘链接 / `transferred` 仅转存（dry-run）/ `posted` 已发 / `failed` 失败 / `expired` 超出发布窗口
+**`posts.status`**：`new` 待处理 / `skipped` 无网盘链接 / `transferred` 仅转存（dry-run）/ `posted` 已发 / `failed` 失败 / `expired` 旧版时间闸留下的状态（现在也当待处理补发）
 
 失败自动重试，`attempts` 到 3 停止。改完原因后复活：
 

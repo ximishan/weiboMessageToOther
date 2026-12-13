@@ -289,22 +289,17 @@ class Store:
 
     def pending_posts(self, limit: int = 20, max_attempts: int = 3,
                       since_ts: int = 0) -> list[sqlite3.Row]:
-        """待处理的帖子。since_ts 给定时只取窗口内的，旧积压不参与发布。
+        """待处理的帖子：只看状态，不看发布时间。
 
-        held 也算待处理：它是被节流/停发开关挡下的，不占 attempts，
-        下一轮会重新检查闸门，条件一满足就发出去。
-
-        汇总帖的子条目（mid 带 #）不吃时间窗：它们是「补漏」清单，
-        本身就要按 3~5 分钟一条慢慢发，用单帖的 10 分钟窗口砍会把队列清空。
+        发布只负责发布，时间窗只在抓取阶段生效。任何入库后未成功发出的帖子，
+        无论压了多久都要按入库先后发出去；节奏由发帖间隔控制，不由时间窗砍。
+        since_ts 参数保留只为兼容旧调用，已不再参与过滤。
+        expired 也算待处理：它是旧版时间闸留下的状态，现在时间闸取消，
+        这些帖子只是积压的老帖，同样要补发。
         """
-        sql = ("SELECT * FROM posts WHERE status IN ('new','failed','held') AND attempts < ?")
-        args: list = [max_attempts]
-        if since_ts:
-            sql += " AND (created_at >= ? OR mid LIKE '%#%')"
-            args.append(since_ts)
-        sql += " ORDER BY created_at ASC, mid ASC LIMIT ?"
-        args.append(limit)
-        return self.conn.execute(sql, tuple(args)).fetchall()
+        sql = ("SELECT * FROM posts WHERE status IN ('new','failed','held','expired')"
+               " AND attempts < ? ORDER BY created_at ASC, mid ASC LIMIT ?")
+        return self.conn.execute(sql, (max_attempts, limit)).fetchall()
 
     def expire_posts(self, cutoff: int) -> int:
         """把窗口外还挂在 new/failed/held 的旧帖标成 expired，避免积压某天突然被发出去。

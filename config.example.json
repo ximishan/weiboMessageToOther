@@ -12,7 +12,6 @@
     "only_with_netdisk": true,
     "max_parse": 30,
     "max_age_minutes": 10.0,
-    "publish_max_age_minutes": 0.0,
     "digest_max_entries": 5,
     "digest_strict_titles": false
   },

@@ -942,7 +942,6 @@ def api_config_get():
         "max_pages": w.get("max_pages", 3),
         "max_parse": w.get("max_parse", 30),
         "max_age_minutes": w.get("max_age_minutes", 10),
-        "publish_max_age_minutes": w.get("publish_max_age_minutes", 0),
         "poll_interval": c["runtime"].get("poll_interval", 120),
         "last_task": c["runtime"].get("last_task") or {},
         "auto_resume_last_task": c["runtime"].get("auto_resume_last_task", True),
@@ -1000,10 +999,6 @@ def api_config_set():
     if "max_new_per_round" in body:
         # 已停用（窗口内新帖全处理），保留只为兼容旧配置写入
         upd.setdefault("weibo", {})["max_new_per_round"] = max(1, int(float(body["max_new_per_round"])))
-    if "publish_max_age_minutes" in body:
-        # 发布窗口的第二道闸：0 = 跟随 max_age_minutes；>0 = 压超过这么多分钟就不发了
-        v = float(body["publish_max_age_minutes"])
-        upd.setdefault("weibo", {})["publish_max_age_minutes"] = max(0.0, v)
     if "poll_interval" in body:
         upd.setdefault("runtime", {})["poll_interval"] = max(60, int(float(body["poll_interval"])))
     if "auto_resume_last_task" in body:
