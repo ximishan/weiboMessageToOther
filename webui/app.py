@@ -815,6 +815,17 @@ def api_xq_stats():
         q.close()
 
 
+@app.get("/api/xq/list")
+def api_xq_list():
+    """发帖队列全量记录：状态统计 + 最近 N 条，供管理页「发帖队列」页签显示。"""
+    n = min(500, max(20, int(request.args.get("limit", 100))))
+    q = _xq()
+    try:
+        return jsonify({"ok": True, "stats": q.stats(), "jobs": q.recent(n)})
+    finally:
+        q.close()
+
+
 # ---------------- 一键开始任务 ----------------
 @app.post("/api/task/start")
 def api_task_start():

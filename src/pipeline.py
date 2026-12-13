@@ -517,7 +517,9 @@ class Pipeline:
         rows = self.store.pending_posts(limit=max_posts, since_ts=cutoff)
 
         if not rows:
-            log.info("没有待处理帖子")
+            auto = (self.cfg.get("x", {}).get("browser") or {}).get("auto_post", False)
+            log.info("没有待处理帖子 → 本轮不转存、不入队、不发帖（自动发帖=%s）",
+                     "开" if auto else "关")
         for row in rows:
             try:
                 r = self.process(row["mid"])
@@ -529,6 +531,7 @@ class Pipeline:
                 self.store.set_post_status(row["mid"], "failed", f"{type(e).__name__}: {e}")
                 r = Result(row["mid"], "failed", str(e))
             results.append(r)
+            log.info("帖子 mid=%s → %s：%s", row["mid"], r.status, r.detail)
             time.sleep(1.0)
         cleanup_empty(self.media.dir)
         return results

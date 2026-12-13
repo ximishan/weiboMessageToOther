@@ -297,6 +297,9 @@
     <button class="tab" data-tab="share" role="tab">
       <span>更新监听</span><span class="tbd" id="tabSw">–</span>
     </button>
+    <button class="tab" data-tab="xq" role="tab">
+      <span>发帖队列</span><span class="tbd" id="tabXq">–</span>
+    </button>
     <button class="tab" data-tab="config" role="tab">
       <span>基础配置</span>
     </button>
@@ -486,7 +489,35 @@
     </div>
   </section>
 
-  <!-- 4. 抓取测试 + 基础配置 -->
+  <!-- 4. X 发帖队列 -->
+  <section class="card" data-panel="xq" hidden>
+    <div class="card-h">
+      <h2>X 发帖队列</h2>
+      <span class="hint">每条已转存内容的发帖结果；停止任务不会删除这里的记录</span>
+      <div class="right"><button id="btnXqRefresh">刷新</button></div>
+    </div>
+    <div class="card-b">
+      <p class="mono" id="xqStat" style="margin:0 0 12px;color:var(--muted);font-size:12px">—</p>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:70px">ID</th>
+              <th style="width:130px">创建时间</th>
+              <th style="width:100px">状态</th>
+              <th>文案 / 结果</th>
+              <th style="width:160px">链接</th>
+            </tr>
+          </thead>
+          <tbody id="xqBody">
+            <tr><td colspan="5" class="empty">还在加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 抓取测试 + 基础配置 -->
   <section class="card" data-panel="config" hidden>
     <div class="card-h">
       <h2>抓取与基础配置</h2>
@@ -1223,6 +1254,41 @@ $('#btnTaskStart').onclick = async () => {
   loadConfig();
 };
 
+// ---------- X 发帖队列 ----------
+const XQ_STATUS = {
+  pending: ['待发', 'tag-warn'], claimed: ['已取走', 'tag-default'],
+  held: ['暂缓', 'tag-shared'], done: ['已发', 'tag-default'],
+  failed: ['失败', 'tag-warn'], cancelled: ['已取消', 'tag-shared']
+};
+async function loadXq() {
+  const d = await api('/api/xq/list?limit=100');
+  if (!d.ok) return;
+  const st = d.stats || {};
+  const badge = $('#tabXq');
+  if (badge) badge.textContent = String(st.pending || 0);
+  const line = $('#xqStat');
+  if (line) line.textContent =
+    `待发 ${st.pending || 0} · 已取走 ${st.claimed || 0} · 暂缓 ${st.held || 0} · 已发 ${st.done || 0} · 失败 ${st.failed || 0} · 已取消 ${st.cancelled || 0}`
+    + ` · 脚本心跳 ${st.beat_age >= 0 ? st.beat_age + ' 秒前' : '无'}`;
+  const body = $('#xqBody');
+  if (!body) return;
+  if (!(d.jobs || []).length) {
+    body.innerHTML = '<tr><td colspan="5" class="empty">队列里还没有记录</td></tr>';
+    return;
+  }
+  body.innerHTML = d.jobs.map(j => {
+    const s = XQ_STATUS[j.status] || [j.status, 'tag-shared'];
+    const when = j.created_at ? new Date(j.created_at * 1000).toLocaleString('zh-CN', {hour12: false}) : '—';
+    const note = j.error ? `<span style="color:#f87171">${esc(j.error)}</span>`
+                         : esc((j.text || '').replace(/\n/g, ' ').slice(0, 90));
+    const link = j.result_url ? `<a href="${esc(j.result_url)}" target="_blank" rel="noopener">查看推文</a>`
+                              : (j.mid ? `<span class="mono" style="font-size:11px">${esc(j.mid)}</span>` : '—');
+    return `<tr><td class="mono">${j.id}</td><td class="mono" style="font-size:11px">${when}</td>`
+      + `<td><span class="${s[1]}">${s[0]}</span></td><td>${note}</td><td>${link}</td></tr>`;
+  }).join('');
+}
+$('#btnXqRefresh').onclick = () => loadXq();
+
 // ---------- 配置 ----------
 async function loadConfig() {
   const d = await api('/api/config');
@@ -1300,7 +1366,7 @@ $('#btnCrawl').onclick = async () => {
 };
 
 // ---------- 页签切换 ----------
-const TABS = ['pool', 'netdisk', 'transfer', 'share', 'config'];
+const TABS = ['pool', 'netdisk', 'transfer', 'share', 'xq', 'config'];
 const loadedTab = {};
 
 function loadTabData(name) {
@@ -1309,6 +1375,7 @@ function loadTabData(name) {
   if (name === 'pool') loadPool();
   else if (name === 'netdisk') loadNetdisk();
   else if (name === 'share') loadShare();
+  else if (name === 'xq') loadXq();
   else if (name === 'config') { loadConfig(); loadUids(); }
 }
 
@@ -1324,6 +1391,7 @@ function showTab(name, opts) {
   try { localStorage.setItem('wx_tab', name); } catch (e) {}
   if (!opts.silent && history.replaceState) history.replaceState(null, '', '#' + name);
   loadTabData(name);
+  if (name === 'xq') loadXq();   // 队列变化快，每次切进来都刷
   if (!opts.silent && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -1338,9 +1406,10 @@ window.addEventListener('hashchange', function () {
 // ---------- 启动 ----------
 // 顶部状态灯和页签徽标都依赖这三份数据，先拉一遍并标记已加载，
 // 避免 showTab 再发一次重复请求
-loadedTab.pool = loadedTab.netdisk = loadedTab.config = loadedTab.share = 1;
+loadedTab.pool = loadedTab.netdisk = loadedTab.config = loadedTab.share = loadedTab.xq = 1;
 loadPool();
 loadNetdisk();
+loadXq();
 loadConfig();
 loadUids();
 loadShare();
