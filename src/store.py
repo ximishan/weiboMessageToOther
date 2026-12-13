@@ -197,6 +197,25 @@ class Store:
         )
         self.conn.commit()
 
+    def reset_unsent_for_retest(self) -> int:
+        """清掉所有「未发出」帖子的判重，供重新测试。
+
+        seen() 只认 posts 里有没有这个 mid，跟 x_jobs 无关 —— 所以只清 x_jobs
+        不解决「清空后又说已处理过」。这里删掉 status<>'done' 的帖子及其网盘
+        链接，让下一轮能重新抓、重新转存、重新入队。已 done 的保留判重，避免
+        历史发过的被重复发。返回删掉的帖子数。
+        """
+        rows = self.conn.execute(
+            "SELECT mid FROM posts WHERE COALESCE(status,'')<>'done'").fetchall()
+        mids = [r["mid"] for r in rows]
+        if not mids:
+            return 0
+        ph = ",".join("?" for _ in mids)
+        self.conn.execute(f"DELETE FROM netdisk_links WHERE mid IN ({ph})", mids)
+        self.conn.execute(f"DELETE FROM posts WHERE mid IN ({ph})", mids)
+        self.conn.commit()
+        return len(mids)
+
     def latest_mid(self, uid: str) -> str:
         """库里该账号最新的 mid（按微博自身时间序，非抓取序）。"""
         row = self.conn.execute(

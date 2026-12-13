@@ -1094,7 +1094,7 @@ def api_crawl_test():
 
 @app.post("/api/xq/clear")
 def api_xq_clear():
-    """清空发布记录，供重新测试；只删 x_jobs，不动已抓取的帖子。"""
+    """清空发布记录并重置未发出帖子的判重，供从头重新测试。"""
     body = request.get_json(silent=True) or {}
     if not body.get("confirm"):
         return jsonify({"ok": False, "msg": "需要 confirm=true"}), 400
@@ -1103,8 +1103,18 @@ def api_xq_clear():
         n = q.clear(keep_done=False)
     finally:
         q.close()
-    log.info("任务控制：清空 X 发布记录 %d 条", n)
-    return jsonify({"ok": True, "deleted": n, "msg": f"已清空 {n} 条发布记录"})
+    # x_jobs 和 posts 是两套判重：只清 x_jobs，窗口内的帖子仍会被 posts.seen()
+    # 判为「已处理过」而跳过。这里连带重置未发出帖子的判重，重测才会重新抓。
+    from src.store import Store
+    c = C.load()
+    s = Store(c["runtime"]["db"])
+    try:
+        reset = s.reset_unsent_for_retest()
+    finally:
+        s.close()
+    log.info("任务控制：清空 X 发布记录 %d 条，重置未发出帖子判重 %d 条", n, reset)
+    return jsonify({"ok": True, "deleted": n, "reset_posts": reset,
+                    "msg": f"已清空 {n} 条发布记录，重置 {reset} 条抓取判重，下一轮会重新抓取"})
 
 
 def _auto_resume_watch() -> None:

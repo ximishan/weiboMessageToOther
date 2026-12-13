@@ -1313,7 +1313,7 @@ async function loadXq(reset = true) {
 }
 $('#btnXqRefresh').onclick = () => loadXq(true);
 $('#btnXqClear').onclick = async () => {
-  if (!confirm('清空全部 X 发布记录？只删队列记录，不影响已抓取的帖子。')) return;
+  if (!confirm('清空全部发布记录并重置抓取判重？\n\n未发出去的帖子会变回「新帖」，下一轮重新抓取、转存、入队（从头测试）。\n已经成功发出的帖子不受影响，不会重复发。')) return;
   const d = await api('/api/xq/clear', {method: 'POST', body: JSON.stringify({confirm: true})});
   toast(d.ok ? d.msg : (d.msg || '清空失败'), !d.ok);
   if (d.ok) loadXq(true);
