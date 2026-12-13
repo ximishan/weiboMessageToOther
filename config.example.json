@@ -1,0 +1,118 @@
+{
+  "weibo": {
+    "uids": [
+      "你的微博 uid"
+    ],
+    "uid": "你的微博 uid",
+    "cookie": "在此粘贴微博 Cookie（登录 weibo.com 后 F12 → Network → 任意请求 → Cookie 请求头）",
+    "max_pages": 3,
+    "fetch_comments": true,
+    "comment_pages": 2,
+    "min_interval": 1.2,
+    "only_with_netdisk": true,
+    "max_parse": 30,
+    "max_age_minutes": 10.0,
+    "bootstrap_max_posts": 3,
+    "max_new_per_round": 1,
+    "publish_max_age_minutes": 10.0
+  },
+  "media": {
+    "dir": "data/media",
+    "max_images": 4,
+    "max_bytes": 5242880,
+    "timeout": 30,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "remove_watermark": true
+  },
+  "netdisk": {
+    "provider": "quark",
+    "quark_cli": "path/to/quark-drive.cjs",
+    "active_account": "default",
+    "quark_accounts": [
+      {
+        "id": "default",
+        "alias": "网盘账号别名",
+        "cli": "path/to/quark-drive.cjs",
+        "target_dir_fid": "夸克目标目录 fid",
+        "enabled": true,
+        "shared": true
+      }
+    ],
+    "target_dir_fid": "夸克目标目录 fid",
+    "share_url_type": 1,
+    "share_expired_type": 1,
+    "auto_transfer": true,
+    "require_quark": true,
+    "transfer_timeout": 900,
+    "enabled": [
+      "quark",
+      "baidu",
+      "xunlei"
+    ],
+    "pk": {
+      "enabled": true,
+      "python": "path/to/python3.12/python.exe",
+      "bridge": "tools/pk_bridge.py",
+      "target_dir": "/你的转存目录",
+      "acc_id": {
+        "quark": "",
+        "baidu": "",
+        "xunlei": ""
+      },
+      "share_period": 0,
+      "timeout": 900
+    },
+    "publish_all_pans": true
+  },
+  "x": {
+    "mode": "browser",
+    "cookie_mode": {
+      "auth_token": "",
+      "ct0": "",
+      "bearer": ""
+    },
+    "oauth1_mode": {
+      "consumer_key": "",
+      "consumer_secret": "",
+      "access_token": "",
+      "access_token_secret": ""
+    },
+    "template": "{text}\n\n{links}\n{tags}",
+    "tags": "资源分享,网盘",
+    "max_weight": 275,
+    "attach_images": true,
+    "reply_link_when_long": true,
+    "browser": {
+      "timeout": 180,
+      "auto_post": false,
+      "min_interval_sec": 600,
+      "daily_max": 10
+    },
+    "pan_hints": {
+      "quark": "（X内打不开，请用浏览器打开）"
+    }
+  },
+  "runtime": {
+    "data_root": "D:/weibo-x-pipeline",
+    "db": "data/state.db",
+    "log": "data/run.log",
+    "poll_interval": 180,
+    "jitter": 10,
+    "dry_run": false
+  },
+  "webui": {
+    "host": "127.0.0.1",
+    "port": 8791,
+    "password": ""
+  },
+  "share_watch": {
+    "enabled": true,
+    "interval_minutes": 30,
+    "max_per_round": 6,
+    "depth": 1,
+    "max_items": 300,
+    "page_size": 50,
+    "throttle": 1.0,
+    "auto_apply": false
+  }
+}

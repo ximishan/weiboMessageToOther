@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微博转 X · 管理台</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --line:#e5e7eb; --line2:#f0f1f3;
+    --text:#17191c; --muted:#6b7280; --muted2:#9aa1ab;
+    --blue:#2563eb; --blue-d:#1d4ed8; --blue-l:#eff4ff;
+    --green:#15803d; --green-l:#eefaf1;
+    --amber:#b45309; --amber-l:#fff8ec;
+    --red:#b91c1c; --red-l:#fef2f2;
+    --radius:12px;
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 1px 3px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",
+         "Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    padding:28px 20px 60px;
+  }
+  .wrap{max-width:1080px;margin:0 auto}
+  header{display:flex;align-items:baseline;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+  h1{font-size:19px;font-weight:650;letter-spacing:-.01em;margin:0}
+  .sub{color:var(--muted);font-size:13px}
+  .pills{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;background:var(--card);
+    border:1px solid var(--line);border-radius:999px;padding:5px 11px;
+    font-size:12px;color:var(--muted);box-shadow:var(--shadow)
+  }
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--muted2)}
+  .dot.ok{background:#22c55e}
+  .dot.warn{background:#f59e0b}
+  .dot.bad{background:#ef4444}
+
+  /* ---- tab 切换条 ---- */
+  .tabs{
+    display:flex;gap:4px;background:var(--card);border:1px solid var(--line);
+    border-radius:var(--radius);padding:4px;box-shadow:var(--shadow);
+    margin-bottom:18px;position:sticky;top:8px;z-index:20;
+    overflow-x:auto;scrollbar-width:none
+  }
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{
+    flex:0 0 auto;border:none;background:transparent;color:var(--muted);
+    padding:9px 15px;border-radius:9px;font-size:13.5px;font-weight:540;
+    display:inline-flex;align-items:center;gap:7px;cursor:pointer;
+    transition:background .14s,color .14s
+  }
+  .tab:hover{background:#f2f3f5;color:var(--text)}
+  .tab.on{background:var(--blue);color:#fff}
+  .tab.on:hover{background:var(--blue)}
+  .tab .tbd{
+    min-width:18px;height:18px;padding:0 5px;border-radius:999px;
+    background:#eceef1;color:var(--muted);font-size:11px;line-height:18px;
+    text-align:center;font-variant-numeric:tabular-nums
+  }
+  .tab.on .tbd{background:rgba(255,255,255,.26);color:#fff}
+  .tab .tbd.bad{background:var(--red-l);color:var(--red)}
+  .tab .tbd.ok{background:var(--green-l);color:var(--green)}
+  .tab .tbd.warn{background:var(--amber-l);color:var(--amber)}
+  .tab.on .tbd.bad{background:rgba(255,255,255,.92);color:var(--red)}
+  .tab.on .tbd.ok{background:rgba(255,255,255,.26);color:#fff}
+  .tab.on .tbd.warn{background:rgba(255,255,255,.26);color:#fff}
+  @media(max-width:560px){
+    .tab{padding:8px 11px;font-size:13px;gap:5px}
+    .tab .tbd{display:none}
+    header{gap:8px}
+    .pills{margin-left:0;width:100%}
+    .card-h{flex-wrap:wrap}
+    .card-h .right{margin-left:0;width:100%}
+    .card-b{padding:14px}
+  }
+
+  /* 表格在窄屏横向滚动，不撑破卡片 */
+  .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  @media(max-width:760px){
+    .tbl-wrap table{min-width:640px}
+  }
+
+  /* 切走的页签彻底移除布局，不占高度 */
+  [data-panel][hidden]{display:none!important}
+
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);margin-bottom:18px;overflow:hidden
+  }
+  .card-h{
+    display:flex;align-items:center;gap:10px;padding:15px 18px;
+    border-bottom:1px solid var(--line2)
+  }
+  .card-h h2{font-size:14px;font-weight:620;margin:0}
+  .card-h .hint{color:var(--muted2);font-size:12px}
+  .card-h .right{margin-left:auto;display:flex;gap:8px}
+  .card-b{padding:18px}
+
+  textarea,input[type=text],input[type=password],input[type=number]{
+    width:100%;font:inherit;color:var(--text);background:#fbfbfc;
+    border:1px solid var(--line);border-radius:9px;padding:10px 12px;
+    outline:none;transition:border-color .15s,background .15s,box-shadow .15s
+  }
+  textarea{min-height:104px;resize:vertical;font-family:ui-monospace,Consolas,monospace;
+           font-size:12.5px;line-height:1.6}
+  textarea:focus,input:focus{
+    border-color:var(--blue);background:#fff;
+    box-shadow:0 0 0 3px rgba(37,99,235,.10)
+  }
+  input::placeholder,textarea::placeholder{color:#a8aeb8}
+
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .field{flex:1;min-width:190px}
+  label.lbl{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:500}
+
+  button{
+    font:inherit;font-weight:540;cursor:pointer;border-radius:9px;
+    padding:9px 15px;border:1px solid var(--line);background:#fff;color:var(--text);
+    transition:background .14s,border-color .14s,transform .06s;
+    white-space:nowrap
+  }
+  button:hover{background:#f7f8fa;border-color:#d8dbe0}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+  button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  button.primary:hover{background:var(--blue-d);border-color:var(--blue-d)}
+  button.sm{padding:5px 10px;font-size:12px;border-radius:7px}
+  button.ghost{border-color:transparent;background:transparent;color:var(--muted);padding:5px 8px}
+  button.ghost:hover{background:#f2f3f5;color:var(--text)}
+  button.danger{color:var(--red);border-color:#f3d0d0}
+  button.danger:hover{background:var(--red-l)}
+
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{
+    text-align:left;font-weight:560;color:var(--muted);font-size:11.5px;
+    padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap
+  }
+  td{padding:11px 10px;border-bottom:1px solid var(--line2);vertical-align:middle}
+  tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#fcfcfd}
+  .num{font-variant-numeric:tabular-nums}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted2)}
+
+  .badge{
+    display:inline-block;padding:2px 8px;border-radius:6px;font-size:11.5px;
+    font-weight:540;line-height:1.6
+  }
+  .badge.active{background:var(--green-l);color:var(--green)}
+  .badge.cooldown{background:var(--amber-l);color:var(--amber)}
+  .badge.invalid{background:var(--red-l);color:var(--red)}
+
+  .tag-warn{
+    display:inline-block;margin-top:4px;padding:1px 6px;border-radius:5px;
+    background:var(--amber-l);color:var(--amber);font-size:10.5px;font-weight:560;
+    cursor:help
+  }
+
+  .err{
+    color:var(--red);font-size:11.5px;max-width:230px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;display:block
+  }
+  .empty{text-align:center;color:var(--muted2);padding:30px 10px;font-size:13px}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+
+  .panel{border:1px solid var(--line2);border-radius:10px;padding:15px;background:#fcfcfd}
+  .panel h3{margin:0 0 3px;font-size:13px;font-weight:620;display:flex;align-items:center;gap:7px}
+  .panel .desc{color:var(--muted2);font-size:12px;margin:0 0 13px}
+
+  /* 夸克账号卡 */
+  .acct{
+    display:flex;align-items:flex-start;gap:14px;padding:16px 18px;
+    border:1px solid var(--line2);border-radius:11px;background:#fcfcfd
+  }
+  .acct-card{
+    border:1px solid var(--line2);border-radius:12px;padding:14px 16px;background:#fff;
+    margin-bottom:12px
+  }
+  .acct-card.off{opacity:.62}
+  .acct-card.active-acc{border-color:#bfd4f7;box-shadow:0 0 0 3px rgba(37,99,235,.06)}
+  .acct-card .acct{padding:0;border:0;background:transparent}
+  .tag-default{
+    display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;
+    background:var(--blue-l);color:var(--blue);font-size:10.5px;font-weight:600;
+    vertical-align:2px
+  }
+  .tag-shared{
+    display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;
+    background:#f1f2f4;color:var(--muted2);font-size:10.5px;vertical-align:2px
+  }
+  .acct-name{font-size:16px;font-weight:640;letter-spacing:-.01em;margin-bottom:3px}
+  .acct-meta{font-size:12.5px;color:var(--muted);line-height:1.7}
+  .bar{height:6px;border-radius:999px;background:#eceef1;margin-top:14px;overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:999px;background:var(--blue);
+    transition:width .35s ease}
+  .bar>i.hot{background:var(--amber)}
+  .bar>i.full{background:#dc2626}
+  .bar-lbl{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted2);
+    margin-top:6px;font-variant-numeric:tabular-nums}
+
+  .swap{
+    margin-top:18px;border:1px dashed var(--line);border-radius:11px;
+    padding:16px 18px;background:#fbfbfc
+  }
+  .steps{margin:0 0 14px;padding-left:20px;font-size:12.5px;color:var(--muted);line-height:2}
+  .steps b{color:var(--text);font-weight:580}
+  .qr{display:block;margin:12px 0 0;width:150px;height:150px;border:1px solid var(--line);
+    border-radius:8px;background:#fff;padding:6px}
+
+  .log{
+    margin-top:14px;background:#0f1115;color:#d7dbe0;border-radius:10px;
+    padding:12px 14px;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+    line-height:1.7;white-space:pre-wrap;word-break:break-all;max-height:260px;
+    overflow:auto;display:none
+  }
+  .log.show{display:block}
+  .log .t-ok{color:#4ade80}
+  .log .t-bad{color:#f87171}
+  .log .t-dim{color:#7b8494}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);
+    background:#17191c;color:#fff;padding:10px 18px;border-radius:10px;
+    font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.24);
+    opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:99;
+    max-width:calc(100vw - 40px)
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.bad{background:#8f1d1d}
+
+  .spin{
+    width:12px;height:12px;border:2px solid rgba(255,255,255,.35);
+    border-top-color:#fff;border-radius:50%;display:inline-block;
+    animation:sp .7s linear infinite;vertical-align:-2px;margin-right:6px
+  }
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  .switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:13px}
+  .switch input{appearance:none;width:34px;height:20px;border-radius:999px;
+    background:#d6d9de;position:relative;outline:none;cursor:pointer;transition:background .18s}
+  .switch input:checked{background:var(--blue)}
+  .switch input::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;
+    border-radius:50%;background:#fff;transition:transform .18s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .switch input:checked::after{transform:translateX(14px)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>微博转 X · 管理台</h1>
+    <div class="sub" id="cfgLine">—</div>
+    <div class="pills">
+      <span class="pill"><span class="dot" id="dPool"></span><span id="pPool">Cookie 池</span></span>
+      <span class="pill"><span class="dot" id="dQuark"></span><span id="pQuark">夸克</span></span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="pool" role="tab">
+      <span>Cookie 池</span><span class="tbd" id="tabPool">0</span>
+    </button>
+    <button class="tab" data-tab="netdisk" role="tab">
+      <span>网盘账号</span><span class="tbd" id="tabNd">–</span>
+    </button>
+    <button class="tab" data-tab="transfer" role="tab">
+      <span>转存试跑</span>
+    </button>
+    <button class="tab" data-tab="share" role="tab">
+      <span>更新监听</span><span class="tbd" id="tabSw">–</span>
+    </button>
+    <button class="tab" data-tab="config" role="tab">
+      <span>基础配置</span>
+    </button>
+  </nav>
+
+  <!-- 1. Cookie 池 -->
+  <section class="card" data-panel="pool">
+    <div class="card-h">
+      <h2>微博 Cookie 池</h2>
+      <span class="hint">你自己账号的登录态，多号轮换；被限的号自动冷却</span>
+      <div class="right">
+        <button class="sm" id="btnTestAll">全部体检</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <p class="desc" style="margin:0 0 12px;color:var(--muted);font-size:12.5px">
+        这里放的是 <b>登录态</b>（抓取时以这个身份去读主页）。被监控的账号在「基础配置 → 新增监控账号」里加 UID。
+        表格「微博账号」列显示这条 Cookie 登录的是谁，用来对账防放错号。
+        标 <span class="tag-warn">同号自读·无替补</span> 的，说明这条 Cookie 登的正是被监控的号本身 ——
+        读自己的主页风控最低，但这个号一掉线/改密整条流水线就断，建议再补一条小号做替补。
+      </p>
+      <label class="lbl">粘贴 Cookie（一行一条，可带备注：<span class="mono">号A&lt;TAB&gt;SUB=…</span>）</label>
+      <textarea id="cookieInput" placeholder="SUB=_2A25...; SUBP=0033...; SCF=...; ALF=...
+号B	SUB=_2A25...; SCF=...
+（直接从浏览器 F12 → Network → 请求头里整段复制 Cookie 即可）"></textarea>
+      <div class="row" style="margin-top:10px">
+        <div class="field" style="max-width:180px">
+          <input type="text" id="labelInput" placeholder="备注（可留空）">
+        </div>
+        <button class="primary" id="btnAdd">添加到池子</button>
+        <span class="sub" id="addHint"></span>
+      </div>
+
+      <div class="tbl-wrap" style="margin-top:20px">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:104px">备注</th>
+              <th style="width:170px">微博账号（这 Cookie 登的是谁）</th>
+              <th style="width:88px">状态</th>
+              <th style="width:58px" class="num">成功</th>
+              <th style="width:58px" class="num">失败</th>
+              <th>最近错误 / 校验结果</th>
+              <th style="width:210px"></th>
+            </tr>
+          </thead>
+          <tbody id="poolBody">
+            <tr><td colspan="7" class="empty">还在加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 网盘（夸克，多账号） -->
+  <section class="card" data-panel="netdisk" hidden>
+    <div class="card-h">
+      <h2>夸克网盘</h2>
+      <span class="hint">可以放多个账号；转存默认走「默认」那个，它掉线时自动顺延到下一个</span>
+      <div class="right">
+        <button class="sm" id="btnNdRefresh">重新检测</button>
+        <button class="sm primary" id="btnQAdd">+ 新增账号</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <p class="desc" style="margin:0 0 14px;color:var(--muted);font-size:12.5px">
+        官方 CLI 一份安装只有一份登录态，所以每个账号在这里是一份<b>独立的 CLI 副本</b>
+        （放在 <span class="mono" id="qAccRoot">D:\weibo-x-pipeline\quark-accounts</span>），
+        登录态互不干扰，可以同时在线、互不影响。
+      </p>
+
+      <div id="qList"><div class="empty">检测中…</div></div>
+
+      <div class="swap" id="swapBox" hidden>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+          <b id="swapTitle">给账号授权</b>
+          <button class="ghost sm" id="btnSwapClose">收起</button>
+        </div>
+        <ol class="steps">
+          <li><b>解绑旧登录态</b>（可选，这个副本已经登录过别的号时才需要）：
+            会给你一个地址或二维码，用<b>夸克网盘独立 App</b> 打开确认。普通浏览器打开无效。</li>
+          <li><b>登录新账号</b>：点「获取授权链接」，浏览器打开后用要绑的号完成授权。
+            终端给了授权码也可以直接贴到下面。</li>
+          <li><b>验证</b>：成功后账号卡会显示昵称和容量，认一下是不是你要的那个号。</li>
+        </ol>
+        <div class="row">
+          <button class="sm danger" id="btnQUnbind">1. 解绑这个账号</button>
+          <button class="sm" id="btnQLogin">2. 获取授权链接</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div class="field">
+            <input type="text" id="qToken" placeholder="有授权码（agent_auth_code）就贴这里">
+          </div>
+          <button class="sm primary" id="btnQToken">用授权码登录</button>
+        </div>
+        <div class="log" id="swapLog"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 转存试跑 -->
+  <section class="card" data-panel="transfer" hidden>
+    <div class="card-h">
+      <h2>转存试跑</h2>
+      <span class="hint">贴一条分享链接，验证整条转存链路</span>
+    </div>
+    <div class="card-b">
+      <div class="row">
+        <div class="field" style="min-width:280px">
+          <label class="lbl">分享链接</label>
+          <input type="text" id="tfUrl" placeholder="https://pan.quark.cn/s/xxxx">
+        </div>
+        <div class="field" style="max-width:150px">
+          <label class="lbl">提取码</label>
+          <input type="text" id="tfCode" placeholder="可留空">
+        </div>
+        <div class="field" style="max-width:190px">
+          <label class="lbl">标题（可选）</label>
+          <input type="text" id="tfTitle" placeholder="分享标题">
+        </div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="btnTf">开始转存</button>
+        <span class="sub">只做夸克；百度/阿里等链接会记下来但不会自动转</span>
+      </div>
+      <div class="log" id="tfLog"></div>
+    </div>
+  </section>
+
+  <!-- 3.5 源分享更新监听 -->
+  <section class="card" data-panel="share" hidden>
+    <div class="card-h">
+      <h2>源分享更新监听</h2>
+      <span class="hint">博主往同一个分享链接里补文件时，这里能发现并补转</span>
+      <div class="right">
+        <button class="sm" id="btnSwScan">立即扫描</button>
+        <button class="sm" id="btnSwApply">扫描并补转</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <p class="desc" style="margin:0 0 12px;color:var(--muted);font-size:12.5px">
+        判定方式：递归列分享目录（根 + 一层子目录），把「路径 / 大小 / 更新时间 / fid」连同分享的
+        文件总数、总大小、更新时间一起做指纹；指纹变了就是内容变了。
+        已经转存过的链接还会问一次服务端增量，能直接拿到新增的文件名。
+        <b>补转</b>只把新增文件补进上次转存目录，不会整条重转。
+      </p>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="swEnabled"><span>后台定时扫描</span></label>
+        <label class="switch"><input type="checkbox" id="swAuto"><span>发现更新自动补转</span></label>
+        <div class="field" style="max-width:150px">
+          <label class="lbl">扫描间隔（分钟）</label>
+          <input type="number" id="swInterval" step="5" min="5" max="1440">
+        </div>
+        <div class="field" style="max-width:150px">
+          <label class="lbl">每轮最多扫几条</label>
+          <input type="number" id="swMax" step="1" min="1" max="50">
+        </div>
+        <div class="field" style="max-width:130px">
+          <label class="lbl" title="1 = 根目录 + 一层子目录。再深会成倍放大接口调用">递归深度</label>
+          <input type="number" id="swDepth" step="1" min="0" max="4">
+        </div>
+        <button id="btnSwSave">保存</button>
+      </div>
+      <div class="sub" id="swLine" style="margin-top:10px">—</div>
+
+      <div class="tbl-wrap" style="margin-top:14px">
+        <table>
+          <thead>
+            <tr>
+              <th>源链接</th>
+              <th style="width:200px">标题</th>
+              <th style="width:80px" class="num">文件数</th>
+              <th style="width:100px" class="num">总大小</th>
+              <th style="width:90px">状态</th>
+              <th style="width:120px">上次检查</th>
+              <th style="width:120px">上次变化</th>
+            </tr>
+          </thead>
+          <tbody id="swBody">
+            <tr><td colspan="7" class="empty">还在加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="font-size:13px;margin:18px 0 8px">最近事件</h3>
+      <div class="log show" id="swEvents" style="min-height:60px"></div>
+    </div>
+  </section>
+
+  <!-- 4. 抓取测试 + 基础配置 -->
+  <section class="card" data-panel="config" hidden>
+    <div class="card-h">
+      <h2>抓取与基础配置</h2>
+      <span class="hint">改完立即生效，下一轮任务读取</span>
+    </div>
+    <div class="card-b">
+      <label class="lbl">新增监控账号（一行一个，数字 UID 或主页链接都收）</label>
+      <textarea id="uidInput" style="min-height:84px" placeholder="7982893314
+https://weibo.com/u/1234567890
+uid:5555555555"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btnUidAdd">添加账号</button>
+        <button id="btnUidProbe">读取昵称 / 粉丝</button>
+        <span class="sub" id="uidHint"></span>
+      </div>
+
+      <div class="tbl-wrap" style="margin-top:16px">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:170px">UID</th>
+              <th>昵称</th>
+              <th style="width:100px" class="num">粉丝</th>
+              <th style="width:100px" class="num">微博数</th>
+              <th style="width:150px"></th>
+            </tr>
+          </thead>
+          <tbody id="uidBody">
+            <tr><td colspan="5" class="empty">还在加载…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="row" style="margin-top:18px">
+        <div class="field" style="max-width:160px">
+          <label class="lbl">请求间隔（秒）</label>
+          <input type="number" id="cInterval" step="0.1" min="0.5" max="10">
+        </div>
+        <div class="field" style="max-width:160px">
+          <label class="lbl">每轮翻页数</label>
+          <input type="number" id="cPages" step="1" min="1" max="20">
+        </div>
+        <div class="field" style="max-width:160px">
+          <label class="lbl">每号解析上限</label>
+          <input type="number" id="cParse" step="1" min="1" max="200">
+        </div>
+        <div class="field" style="max-width:160px">
+          <label class="lbl">轮询间隔（秒）</label>
+          <input type="number" id="cPoll" step="30" min="60" max="3600">
+        </div>
+        <div class="field" style="max-width:180px">
+          <label class="lbl" title="只影响第一次抓这个号时的回溯范围。之后按「库里没见过的 mid」判断新帖，不看时间 —— 博主几小时才发一条也照样抓得到">首次回溯（分钟）</label>
+          <input type="number" id="cAge" step="1" min="1" max="1440">
+        </div>
+        <div class="field" style="max-width:180px">
+          <label class="lbl" title="一轮最多处理几条新帖。1 = 每轮只发最新那条；调大就是把积压一次补完">每轮最多新帖</label>
+          <input type="number" id="cNew" step="1" min="1" max="20">
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <label class="switch"><input type="checkbox" id="cWm"><span>擦除图片水印</span></label>
+        <label class="switch"><input type="checkbox" id="cAuto"><span>自动转存网盘</span></label>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="btnCfgSave">保存配置</button>
+        <button id="btnCrawl">跑一次抓取测试</button>
+      </div>
+      <p class="mono" id="dataRootLine" style="margin:12px 0 0;color:var(--muted);font-size:11.5px">数据落点：—</p>
+      <div class="log" id="cfgLog"></div>
+    </div>
+  </section>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (url, opt = {}) => {
+  const r = await fetch(url, {
+    headers: {'Content-Type': 'application/json'},
+    ...opt
+  });
+  let d;
+  try { d = await r.json(); } catch { d = {ok:false, msg:'响应不是 JSON'}; }
+  return d;
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = 'toast', 2600);
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// ---------- Cookie 池 ----------
+let poolCache = [];
+
+async function loadPool() {
+  const d = await api('/api/pool');
+  if (!d.ok) { toast(d.msg || '加载失败', true); return; }
+  poolCache = d.items;
+  const c = d.count;
+  $('#pPool').textContent = `池 ${c.total || 0} 条`;
+  setDot('#dPool', !c.total ? 'warn' : ((c.active || 0) > 0 ? 'ok' : 'bad'));
+  const tb = $('#tabPool');
+  tb.textContent = c.total || 0;
+  tb.className = 'tbd' + (!c.total ? ' warn' : ((c.active || 0) > 0 ? '' : ' bad'));
+
+  const body = $('#poolBody');
+  if (!d.items.length) {
+    body.innerHTML = '<tr><td colspan="7" class="empty">池子是空的，先把浏览器里的 Cookie 粘到上面</td></tr>';
+    return;
+  }
+  body.innerHTML = d.items.map(it => {
+    let st = it.status, stTxt = {active:'可用', cooldown:'冷却中', invalid:'已失效'}[st] || st;
+    if (st === 'cooldown' && it.cooldown_left > 0) stTxt += ` ${Math.ceil(it.cooldown_left/60)}m`;
+    const err = it.last_error
+      ? `<span class="err" title="${esc(it.last_error)}">${esc(it.last_error)}</span>`
+      : `<span class="mono">${it.checked_at ? '校验通过 ' + fmtTime(it.checked_at) : '未校验'}</span>`;
+    const acct = it.account_name
+      ? `<strong>${esc(it.account_name)}</strong><br><span class="mono">UID ${esc(it.account_uid || '—')}</span>`
+        + (it.is_target
+           ? `<br><span class="tag-warn" title="这条 cookie 登的就是被监控的号：自读自最稳，但这个号掉线/改密后池里没有替补">同号自读·无替补</span>`
+           : '')
+      : `<span class="mono">${it.checked_at ? '未记录 · 点「测试」补全' : '未体检 · 点「测试」'}</span>`;
+    return `<tr>
+      <td><strong>${esc(it.label)}</strong><br><span class="mono">${esc(it.preview)}</span></td>
+      <td>${acct}</td>
+      <td><span class="badge ${st}">${esc(stTxt)}</span></td>
+      <td class="num">${it.ok_count}</td>
+      <td class="num">${it.fail_count}</td>
+      <td>${err}</td>
+      <td style="text-align:right;white-space:nowrap">
+        <button class="ghost sm" onclick="testOne(${it.id},this)">测试</button>
+        <button class="ghost sm" onclick="revive(${it.id})">复活</button>
+        <button class="ghost sm" onclick="disableOne(${it.id})">停用</button>
+        <button class="ghost sm danger" onclick="delOne(${it.id},'${esc(it.label)}')">删除</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function setDot(sel, kind) {
+  const el = $(sel);
+  el.className = 'dot' + (kind ? ' ' + kind : '');
+}
+
+$('#btnAdd').onclick = async () => {
+  const text = $('#cookieInput').value.trim();
+  if (!text) { toast('先粘 Cookie', true); return; }
+  const btn = $('#btnAdd');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>添加中';
+  const d = await api('/api/pool', {
+    method: 'POST',
+    body: JSON.stringify({cookie: text, label: $('#labelInput').value.trim()})
+  });
+  btn.disabled = false; btn.textContent = '添加到池子';
+  if (d.ok) {
+    $('#cookieInput').value = '';
+    $('#labelInput').value = '';
+    const extra = (d.msgs && d.msgs.length) ? `，${d.msgs.length} 条跳过` : '';
+    const ok = (d.probes || []).filter(p => p.ok && p.info && p.info.screen_name);
+    const names = ok.map(p => p.info.screen_name).join('、');
+    toast(`已添加 ${d.added} 条${extra}` + (names ? `：${names}` : ''));
+    const bad = (d.probes || []).filter(p => !p.ok);
+    $('#addHint').textContent = (d.msgs || []).concat(bad.map(p => `#${p.id} ${p.msg}`)).join('；');
+    loadPool();
+  } else {
+    toast(d.msg || '添加失败', true);
+  }
+};
+
+window.testOne = async (id, btn) => {
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '…';
+  const d = await api(`/api/pool/${id}/test`, {method: 'POST'});
+  btn.disabled = false; btn.textContent = old;
+  toast(d.msg || (d.ok ? '可用' : '不可用'), !d.ok);
+  loadPool();
+};
+window.revive = async id => {
+  const d = await api(`/api/pool/${id}/revive`, {method: 'POST'});
+  if (d.ok) { toast('已复活'); loadPool(); } else toast(d.msg || '失败', true);
+};
+window.disableOne = async id => {
+  const d = await api(`/api/pool/${id}/disable`, {method: 'POST'});
+  if (d.ok) { toast('已停用'); loadPool(); }
+};
+window.delOne = async (id, label) => {
+  if (!confirm(`删除「${label}」？`)) return;
+  const d = await api(`/api/pool/${id}`, {method: 'DELETE'});
+  if (d.ok) { toast('已删除'); loadPool(); } else toast(d.msg || '失败', true);
+};
+
+$('#btnTestAll').onclick = async () => {
+  const btn = $('#btnTestAll');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>体检中';
+  const d = await api('/api/pool/test-all', {method: 'POST'});
+  btn.disabled = false; btn.textContent = '全部体检';
+  if (!d.ok) { toast(d.msg || '体检失败', true); return; }
+  const good = d.items.filter(x => x.ok).length;
+  toast(`体检完成：${good}/${d.items.length} 可用`);
+  const bads = d.items.filter(x => !x.ok);
+  if (bads.length) {
+    console.info('失效明细', bads);
+  }
+  loadPool();
+};
+
+// ---------- 网盘（夸克多账号） ----------
+let qAccounts = [];      // 最近一次探测结果
+let qTarget = '';        // 换号流程作用的账号 id
+
+async function loadNetdisk() {
+  const [d, a] = await Promise.all([api('/api/netdisk'), api('/api/quark/accounts')]);
+  qAccounts = (a && a.items) || [];
+  renderQuarkAccounts();
+
+  // 页签徽标 + 顶部状态点：任一账号可用即算就绪
+  const anyOk = qAccounts.some(x => x.authed);
+  const anyCfg = qAccounts.some(x => x.configured);
+  setDot('#dQuark', anyOk ? 'ok' : 'bad');
+  const cur = qAccounts.find(x => x.is_active) || qAccounts[0] || {};
+  $('#pQuark').textContent = '夸克 ' + (anyOk
+    ? `${cur.nickname || cur.alias || '就绪'}${qAccounts.length > 1 ? ` +${qAccounts.length - 1}` : ''}`
+    : '待授权');
+
+  const nb = $('#tabNd');
+  const bad = anyCfg && !anyOk;
+  const miss = !anyCfg;
+  nb.textContent = bad ? '!' : (miss ? '–' : '✓');
+  nb.className = 'tbd' + (bad ? ' bad' : (miss ? ' warn' : ' ok'));
+
+  const own = (d && d.status && d.status.accounts || []).find(x => !x.shared);
+  if (own && own.cli) {
+    $('#qAccRoot').textContent = own.cli.replace(/\\scripts\\.*$/, '');
+  }
+}
+
+function renderQuarkAccounts() {
+  const box = $('#qList');
+  if (!qAccounts.length) {
+    box.innerHTML = '<div class="empty">还没有账号，点右上角「+ 新增账号」</div>';
+    return;
+  }
+  box.innerHTML = qAccounts.map(it => {
+    const name = esc(it.nickname || it.alias || it.id);
+    const badge = it.authed
+      ? '<span class="badge active">已授权</span>'
+      : `<span class="badge invalid">${it.configured ? '未登录' : 'CLI 缺失'}</span>`;
+    const meta = it.authed
+      ? `${esc(it.vip || '普通账号')}${it.expires ? ' · 到期 ' + fmtDate(it.expires) : ''}`
+      : esc(it.msg || '—');
+    const tags = (it.is_active ? '<span class="tag-default">默认转存</span>' : '')
+               + (it.shared ? '<span class="tag-shared">与 skill 共用</span>' : '');
+    const barCls = it.percent >= 95 ? 'full' : (it.percent >= 80 ? 'hot' : '');
+    const bar = (it.percent === undefined || it.percent === null)
+      ? '' : `<div class="bar"><i class="${barCls}" style="width:${Math.min(100, it.percent)}%"></i></div>
+              <div class="bar-lbl"><span>已用 ${esc(it.used_text || '—')}</span>
+              <span>${esc(it.capacity_text || '—')} · ${it.percent}%</span></div>`;
+    return `<div class="acct-card${it.authed ? '' : ' off'}${it.is_active ? ' active-acc' : ''}">
+      <div class="acct">
+        <div style="min-width:0;flex:1">
+          <div class="acct-name">${name}${tags}</div>
+          <div class="acct-meta">${meta}</div>
+        </div>
+        ${badge}
+      </div>
+      ${bar}
+      <div class="row" style="margin-top:12px">
+        <button class="ghost sm" onclick="qTest('${esc(it.id)}',this)">测试</button>
+        <button class="ghost sm" onclick="qOpenSwap('${esc(it.id)}')">登录 / 换号</button>
+        ${it.is_active ? '' : `<button class="ghost sm" onclick="qSetActive('${esc(it.id)}')">设为默认</button>`}
+        ${qAccounts.length > 1
+          ? `<button class="ghost sm danger" onclick="qDelete('${esc(it.id)}','${esc(it.nickname || it.alias || it.id)}')">删除</button>`
+          : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function fmtDate(ms) {
+  if (!ms) return '—';
+  const d = new Date(Number(ms));
+  if (isNaN(d.getTime())) return '—';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+$('#btnNdRefresh').onclick = loadNetdisk;
+
+window.qTest = async (id, btn) => {
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  const d = await api(`/api/quark/accounts/${encodeURIComponent(id)}/test`, {method: 'POST'});
+  btn.disabled = false; btn.textContent = '测试';
+  toast((d.ok ? '正常：' : '异常：') + (d.msg || ''), !d.ok);
+  loadNetdisk();
+};
+
+window.qSetActive = async (id) => {
+  const d = await api(`/api/quark/accounts/${encodeURIComponent(id)}/active`, {method: 'POST'});
+  toast(d.ok ? '已设为默认转存账号' : (d.msg || '设置失败'), !d.ok);
+  if (d.ok) loadNetdisk();
+};
+
+window.qDelete = async (id, name) => {
+  if (!confirm(`删除「${name}」？副本目录和它的登录态会一起清掉，不可恢复。`)) return;
+  const d = await api(`/api/quark/accounts/${encodeURIComponent(id)}`, {method: 'DELETE'});
+  toast(d.ok ? '已删除' : (d.msg || '删除失败'), !d.ok);
+  if (d.ok) loadNetdisk();
+};
+
+window.qOpenSwap = (id) => {
+  const it = qAccounts.find(x => x.id === id) || {};
+  qTarget = id;
+  $('#swapBox').hidden = false;
+  $('#swapTitle').textContent = `给「${it.nickname || it.alias || id}」授权`;
+  $('#swapLog').className = 'log';
+  $('#swapLog').innerHTML = '';
+  $('#swapBox').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+};
+
+$('#btnSwapClose').onclick = () => { $('#swapBox').hidden = true; };
+
+function swapLog(html) {
+  const el = $('#swapLog');
+  el.className = 'log show';
+  el.innerHTML = html;
+}
+
+$('#btnQAdd').onclick = async () => {
+  const alias = prompt('给这个账号起个名字（之后登录成功会自动换成昵称）', '新账号');
+  if (alias === null) return;
+  const btn = $('#btnQAdd');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>创建中';
+  const d = await api('/api/quark/accounts', {
+    method: 'POST', body: JSON.stringify({alias: alias.trim() || '新账号'})
+  });
+  btn.disabled = false; btn.textContent = '+ 新增账号';
+  if (!d.ok) { toast(d.msg || '新增失败', true); return; }
+  toast(d.msg || '已新增');
+  await loadNetdisk();
+  qOpenSwap(d.account.id);
+};
+
+$('#btnQUnbind').onclick = async () => {
+  if (!qTarget) { toast('先在账号卡上点「登录 / 换号」', true); return; }
+  if (!confirm('解绑后这个副本的登录态立刻失效。继续？')) return;
+  const btn = $('#btnQUnbind');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>解绑中';
+  const d = await api('/api/netdisk/quark/unbind', {
+    method: 'POST', body: JSON.stringify({account: qTarget})
+  });
+  btn.disabled = false; btn.textContent = '1. 解绑这个账号';
+  if (!d.ok) { swapLog(`<span class="t-bad">✗ ${esc(d.msg || '解绑失败')}</span>`); return; }
+  let h = `<span class="t-ok">✓ 已提交解绑</span>\n`;
+  if (d.revoke_url) {
+    h += `<span class="t-dim">用夸克网盘 App 打开下面地址确认：</span>\n`;
+    h += `<span class="t-ok">${esc(d.revoke_url)}</span>\n`;
+  }
+  if (d.qr) {
+    h += `<img class="qr" src="/api/netdisk/quark/qr?path=${encodeURIComponent(d.qr)}" alt="解绑二维码">\n`;
+    h += `<span class="t-dim">或用夸克 App 扫码</span>\n`;
+  }
+  if (!d.revoke_url && !d.qr) {
+    h += `<span class="t-dim">${esc(d.msg || '服务端未返回解绑地址，可到 App 内「登录授权管理」解除')}</span>`;
+  }
+  swapLog(h);
+  loadNetdisk();
+};
+
+$('#btnQLogin').onclick = async () => {
+  if (!qTarget) { toast('先在账号卡上点「登录 / 换号」', true); return; }
+  const target = qTarget;
+  const btn = $('#btnQLogin');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>等待授权';
+  swapLog(`<span class="t-dim">正在发起授权…浏览器会自动弹出夸克授权页</span>`);
+  const d = await api('/api/netdisk/quark/login', {
+    method: 'POST', body: JSON.stringify({account: target})
+  });
+  if (d.need_unbind) {
+    btn.disabled = false; btn.textContent = '2. 获取授权链接';
+    swapLog(`<span class="t-bad">这个副本还绑着旧账号（${esc(d.msg || '')}），先做第 1 步解绑</span>`);
+    return;
+  }
+  if (!d.ok) {
+    btn.disabled = false; btn.textContent = '2. 获取授权链接';
+    swapLog(`<span class="t-bad">✗ ${esc(d.msg || '获取失败')}</span>\n` +
+            `<span class="t-dim">若终端给了授权码，贴到上面的输入框走「用授权码登录」</span>`);
+    return;
+  }
+  if (!d.pending) {
+    // 老路径（直接返回 url/qr）也留着，以防 CLI 换回同步返回
+    btn.disabled = false; btn.textContent = '2. 获取授权链接';
+    let h = `<span class="t-ok">✓ 授权入口已生成</span>\n`;
+    if (d.url) h += `<span class="t-ok">${esc(d.url)}</span>\n`;
+    if (d.qr) h += `<img class="qr" src="/api/netdisk/quark/qr?path=${encodeURIComponent(d.qr)}" alt="授权二维码">`;
+    if (!d.url && !d.qr) h += `<span class="t-dim">${esc(d.msg || '')}</span>`;
+    swapLog(h);
+    return;
+  }
+
+  // 阻塞式授权：等 job 出结果，最多 5 分钟
+  swapLog(`<span class="t-ok">✓ 已发起授权</span>\n` +
+          `<span class="t-dim">${esc(d.msg || '')}</span>\n` +
+          `<span class="t-dim">等待中…（每 3 秒查一次，最多 5 分钟）</span>`);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 300000) {
+    await new Promise(r => setTimeout(r, 3000));
+    const j = await api(`/api/quark/accounts/${encodeURIComponent(target)}/login-job`);
+    const job = (j && j.job) || {};
+    if (job.state === 'ok') {
+      const a = job.account || {};
+      btn.disabled = false; btn.textContent = '2. 获取授权链接';
+      swapLog(`<span class="t-ok">✓ 授权成功：${esc(a.nickname || '新账号')} · ` +
+              `${esc(a.vip || '普通')}</span>`);
+      toast('已授权 ' + (a.nickname || '新账号'));
+      loadNetdisk();
+      return;
+    }
+    if (job.state === 'fail') {
+      btn.disabled = false; btn.textContent = '2. 获取授权链接';
+      swapLog(`<span class="t-bad">✗ ${esc(job.msg || '授权失败或超时')}</span>\n` +
+              `<span class="t-dim">重新点一次，或改用授权码</span>`);
+      return;
+    }
+  }
+  btn.disabled = false; btn.textContent = '2. 获取授权链接';
+  swapLog(`<span class="t-bad">等了 5 分钟还没完成授权</span>\n` +
+          `<span class="t-dim">点「重新检测」看账号状态；也可以在 App 里取消后重试</span>`);
+};
+
+$('#btnQToken').onclick = async () => {
+  const token = $('#qToken').value.trim();
+  if (!token) { toast('先贴授权码', true); return; }
+  if (!qTarget) { toast('先在账号卡上点「登录 / 换号」', true); return; }
+  const btn = $('#btnQToken');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>登录中';
+  swapLog(`<span class="t-dim">正在用授权码登录…</span>`);
+  const d = await api('/api/netdisk/quark/login', {
+    method: 'POST', body: JSON.stringify({token, account: qTarget})
+  });
+  btn.disabled = false; btn.textContent = '用授权码登录';
+  if (!d.ok) { swapLog(`<span class="t-bad">✗ ${esc(d.msg || '登录失败')}</span>`); return; }
+  const a = d.account || {};
+  swapLog(`<span class="t-ok">✓ 登录成功：${esc(a.nickname || '')} · ${esc(a.vip || '普通')}</span>`);
+  $('#qToken').value = '';
+  toast('已授权 ' + (a.nickname || '新账号'));
+  loadNetdisk();
+};
+
+// ---------- 转存试跑 ----------
+$('#btnTf').onclick = async () => {
+  const url = $('#tfUrl').value.trim();
+  if (!url) { toast('先贴链接', true); return; }
+  const log = $('#tfLog');
+  log.className = 'log show';
+  log.innerHTML = '<span class="t-dim">提交中…</span>';
+  const btn = $('#btnTf');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>转存中';
+  const t0 = Date.now();
+  const d = await api('/api/transfer', {method: 'POST', body: JSON.stringify({
+    url, passcode: $('#tfCode').value.trim(), title: $('#tfTitle').value.trim()
+  })});
+  btn.disabled = false; btn.textContent = '开始转存';
+  const dur = ((Date.now() - t0) / 1000).toFixed(1);
+
+  const esc2 = s => esc(s);
+  let html = `<span class="t-dim">$ ${esc2(url)}</span>\n`;
+  html += `<span class="t-dim">耗时 ${dur}s · 网盘 ${esc2(d.provider || '?')}</span>\n`;
+  if (d.ok && d.share_url) {
+    html += `<span class="t-ok">✓ ${esc2(d.msg || '成功')}</span>\n`;
+    html += `<span class="t-ok">  我的分享：${esc2(d.share_url)}</span>\n`;
+    if (d.passcode) html += `<span class="t-ok">  提取码：${esc2(d.passcode)}</span>\n`;
+    if (d.save_path) html += `<span class="t-dim">  落库：${esc2(d.save_path)}</span>`;
+  } else if (d.ok) {
+    html += `<span class="t-ok">✓ 已转存，但没有分享链接</span>\n`;
+    html += `<span class="t-dim">${esc2(d.msg || '')}</span>`;
+  } else {
+    html += `<span class="t-bad">✗ ${esc2(d.msg || '失败')}</span>`;
+    if (d.errno !== undefined && d.errno !== null)
+      html += `\n<span class="t-dim">errno=${esc2(d.errno)}</span>`;
+  }
+  log.innerHTML = html;
+};
+
+// ---------- 源分享更新监听 ----------
+function fmtBytes(n) {
+  n = Number(n || 0);
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(1)) + ' ' + u[i];
+}
+
+async function loadShare() {
+  const d = await api('/api/share-watch');
+  if (!d.ok) { toast(d.msg || '加载失败', true); return; }
+  const c = d.config || {};
+  $('#swEnabled').checked = !!c.enabled;
+  $('#swAuto').checked = !!c.auto_apply;
+  if (c.interval_minutes !== undefined) $('#swInterval').value = c.interval_minutes;
+  if (c.max_per_round !== undefined) $('#swMax').value = c.max_per_round;
+  if (c.depth !== undefined) $('#swDepth').value = c.depth;
+
+  const snaps = d.snapshots || [];
+  const bad = snaps.filter(s => s.status !== 'ok').length;
+  $('#swLine').textContent =
+    `库里夸克源链接 ${d.total_links} 条 · 已建档 ${snaps.length} 条 · 上次扫描 ${fmtTime(d.last_scan)}`
+    + (c.enabled ? ` · 后台每 ${c.interval_minutes || 30} 分钟扫一次` : ' · 后台定时扫描已关');
+  const tb = $('#tabSw');
+  tb.textContent = bad ? '!' : snaps.length;
+  tb.className = 'tbd' + (bad ? ' bad' : (snaps.length ? ' ok' : ' warn'));
+
+  const body = $('#swBody');
+  if (!snaps.length) {
+    body.innerHTML = '<tr><td colspan="7" class="empty">还没有快照，点右上角「立即扫描」建档</td></tr>';
+  } else {
+    body.innerHTML = snaps.map(s => {
+      const st = s.status === 'ok'
+        ? '<span class="badge active">正常</span>'
+        : `<span class="badge invalid" title="${esc(s.msg || '')}">${s.status === 'dead' ? '已失效' : '出错'}</span>`;
+      return `<tr>
+        <td class="mono"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace('https://pan.quark.cn/s/', ''))}</a></td>
+        <td>${esc(s.title || '—')}</td>
+        <td class="num">${s.file_count ?? '—'}</td>
+        <td class="num">${fmtBytes(s.total_size)}</td>
+        <td>${st}</td>
+        <td class="mono">${fmtTime(s.last_checked)}</td>
+        <td class="mono">${fmtTime(s.last_changed)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const kindMap = {baseline: '建档', updated: '有更新', dead: '失效', error: '出错',
+                   applied: '已补转', apply_failed: '补转失败'};
+  const evs = d.events || [];
+  $('#swEvents').innerHTML = evs.length
+    ? evs.map(e => {
+        const cls = (e.kind === 'updated' || e.kind === 'applied') ? 't-ok'
+          : ((e.kind === 'dead' || e.kind === 'error' || e.kind === 'apply_failed') ? 't-bad' : 't-dim');
+        return `<span class="${cls}">${fmtTime(e.created_at)} [${esc(kindMap[e.kind] || e.kind)}] ${esc(e.url)} ${esc(e.detail || '')}</span>`;
+      }).join('\n')
+    : '<span class="t-dim">还没有事件</span>';
+}
+
+async function scanShare(apply) {
+  const btn = apply ? $('#btnSwApply') : $('#btnSwScan');
+  const old = btn.textContent;
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>扫描中';
+  const d = await api('/api/share-watch/scan', {
+    method: 'POST',
+    body: JSON.stringify({limit: parseInt($('#swMax').value) || 6, apply: !!apply})
+  });
+  btn.disabled = false; btn.textContent = old;
+  if (!d.ok) { toast(d.msg || '扫描失败', true); return; }
+  const evs = d.events || [];
+  const upd = evs.filter(e => e.kind === 'updated').length;
+  const base = evs.filter(e => e.kind === 'baseline').length;
+  const bad = evs.filter(e => e.kind === 'dead' || e.kind === 'error').length;
+  toast(`扫描 ${evs.length} 条：更新 ${upd} / 建档 ${base} / 异常 ${bad}（${d.elapsed}s）`, bad > 0);
+  loadShare();
+}
+
+$('#btnSwScan').onclick = () => scanShare(false);
+$('#btnSwApply').onclick = () => {
+  if (confirm('把检测到的新增文件补进上次转存目录，并重发分享链接？')) scanShare(true);
+};
+$('#btnSwSave').onclick = async () => {
+  const d = await api('/api/share-watch/config', {
+    method: 'POST',
+    body: JSON.stringify({
+      enabled: $('#swEnabled').checked,
+      auto_apply: $('#swAuto').checked,
+      interval_minutes: parseInt($('#swInterval').value) || 30,
+      max_per_round: parseInt($('#swMax').value) || 6,
+      depth: parseInt($('#swDepth').value) || 0
+    })
+  });
+  toast(d.ok ? '已保存' : (d.msg || '保存失败'), !d.ok);
+  if (d.ok) loadShare();
+};
+
+// ---------- 监控账号 ----------
+let uidCache = [];
+
+async function loadUids() {
+  const d = await api('/api/uids');
+  if (!d.ok) return;
+  uidCache = d.items || [];
+  const body = $('#uidBody');
+  if (!uidCache.length) {
+    body.innerHTML = '<tr><td colspan="5" class="empty">还没配账号，上面粘一个 UID 或主页链接</td></tr>';
+    return;
+  }
+  body.innerHTML = uidCache.map(function (it) {
+    const nm = it.name
+      ? esc(it.name)
+      : (it.msg ? `<span class="err" title="${esc(it.msg)}">${esc(it.msg)}</span>`
+                : '<span class="mono">未读取</span>');
+    return `<tr>
+      <td class="mono">${esc(it.uid)}</td>
+      <td>${nm}</td>
+      <td class="num">${it.followers === null || it.followers === undefined ? '—' : it.followers}</td>
+      <td class="num">${it.posts === null || it.posts === undefined ? '—' : it.posts}</td>
+      <td style="text-align:right;white-space:nowrap">
+        <button class="ghost sm" onclick="testUid('${esc(it.uid)}',this)">抓一页</button>
+        <button class="ghost sm danger" onclick="delUid('${esc(it.uid)}')">移除</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+$('#btnUidAdd').onclick = async () => {
+  const text = $('#uidInput').value.trim();
+  if (!text) { toast('先填 UID 或主页链接', true); return; }
+  const btn = $('#btnUidAdd');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>添加中';
+  const d = await api('/api/uids', {method: 'POST', body: JSON.stringify({text})});
+  btn.disabled = false; btn.textContent = '添加账号';
+  if (!d.ok) { toast(d.msg || '添加失败', true); $('#uidHint').textContent = d.msg || ''; return; }
+  $('#uidInput').value = '';
+  $('#uidHint').textContent = (d.dup && d.dup.length) ? `跳过重复 ${d.dup.length} 个` : '';
+  toast(d.msg || '已添加');
+  loadUids();
+  loadConfig();
+};
+
+$('#btnUidProbe').onclick = async () => {
+  const btn = $('#btnUidProbe');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>读取中';
+  const d = await api('/api/uids/probe', {method: 'POST', body: JSON.stringify({})});
+  btn.disabled = false; btn.textContent = '读取昵称 / 粉丝';
+  if (!d.ok) { toast(d.msg || '读取失败', true); return; }
+  const good = (d.items || []).filter(function (x) { return x.ok; }).length;
+  toast(`${good}/${(d.items || []).length} 个账号可读`);
+  loadUids();
+};
+
+window.testUid = async (uid, btn) => {
+  const log = $('#cfgLog');
+  log.className = 'log show';
+  log.innerHTML = `<span class="t-dim">抓 ${esc(uid)} 第 1 页…</span>`;
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '…';
+  const d = await api('/api/crawl-test', {method: 'POST', body: JSON.stringify({uid})});
+  btn.disabled = false; btn.textContent = old;
+  renderCrawl(d);
+  loadUids();
+};
+
+window.delUid = async uid => {
+  if (!confirm(`不再监控 ${uid}？已抓的内容和已发的推不会回滚。`)) return;
+  const d = await api(`/api/uids/${encodeURIComponent(uid)}`, {method: 'DELETE'});
+  if (!d.ok) { toast(d.msg || '移除失败', true); return; }
+  toast('已移除');
+  loadUids();
+  loadConfig();
+};
+
+// ---------- 配置 ----------
+async function loadConfig() {
+  const d = await api('/api/config');
+  if (!d.ok) return;
+  const c = d.data;
+  $('#cInterval').value = c.min_interval;
+  $('#cPages').value = c.max_pages;
+  if ($('#cParse')) $('#cParse').value = c.max_parse;
+  if ($('#cPoll')) $('#cPoll').value = c.poll_interval;
+  if ($('#cAge')) $('#cAge').value = c.max_age_minutes;
+  if ($('#cNew')) $('#cNew').value = c.max_new_per_round;
+  $('#cWm').checked = !!c.remove_watermark;
+  $('#cAuto').checked = !!c.auto_transfer;
+  const xMode = c.has_x_cookie ? 'X cookie' : (c.has_x_oauth ? 'X OAuth1' : 'X 未配置');
+  $('#cfgLine').textContent =
+    `${c.uid_count || 0} 个账号 · 每 ${c.poll_interval || 120}s 抓一次 · 每轮最多 ${c.max_new_per_round || 5} 条新帖 · ${xMode}`
+    + (c.dry_run ? ' · dry-run' : '');
+  const dr = $('#dataRootLine');
+  if (dr) dr.textContent = `数据落点：${c.data_root || '—'}（库、日志、图片、cookies.txt 都在这里）`;
+}
+
+$('#btnCfgSave').onclick = async () => {
+  const payload = {
+    min_interval: parseFloat($('#cInterval').value) || 1.2,
+    max_pages: parseInt($('#cPages').value) || 3,
+    max_parse: parseInt($('#cParse') ? $('#cParse').value : 30) || 30,
+    poll_interval: parseInt($('#cPoll') ? $('#cPoll').value : 120) || 120,
+    max_age_minutes: parseFloat($('#cAge') ? $('#cAge').value : 10) || 10,
+    max_new_per_round: parseInt($('#cNew') ? $('#cNew').value : 5) || 5,
+    remove_watermark: $('#cWm').checked,
+    auto_transfer: $('#cAuto').checked
+  };
+  const d = await api('/api/config', {method: 'POST', body: JSON.stringify(payload)});
+  toast(d.ok ? '已保存' : (d.msg || '保存失败'), !d.ok);
+  if (d.ok) loadConfig();
+};
+
+function renderCrawl(d) {
+  const log = $('#cfgLog');
+  log.className = 'log show';
+  if (!d.ok && !(d.accounts || []).length) {
+    log.innerHTML = `<span class="t-bad">✗ ${esc(d.msg || '失败')}</span>`;
+    return;
+  }
+  let h = `<span class="${d.ok ? 't-ok' : 't-bad'}">${d.ok ? '✓' : '✗'} ${esc(d.msg || '')}</span>\n`;
+  (d.accounts || []).forEach(function (a) {
+    if (!a.ok) {
+      h += `<span class="t-bad">  ${esc(a.uid)}  ${esc(a.msg || '失败')}</span>\n`;
+      return;
+    }
+    h += `<span class="t-ok">  ${esc(a.uid)}  ${esc(a.name)} / 粉丝 ${a.followers} / 本页 ${a.count} 条</span>\n`;
+    (a.sample || []).forEach(function (s, i) {
+      h += `<span class="t-dim">    ${i + 1}. mid=${esc(s.mid)} 图${s.pics}  ${esc(s.text)}</span>\n`;
+    });
+  });
+  log.innerHTML = h;
+}
+
+$('#btnCrawl').onclick = async () => {
+  const log = $('#cfgLog');
+  log.className = 'log show';
+  log.innerHTML = '<span class="t-dim">抓取中（每个账号一页）…</span>';
+  const btn = $('#btnCrawl');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>抓取中';
+  const d = await api('/api/crawl-test', {method: 'POST', body: JSON.stringify({})});
+  btn.disabled = false; btn.textContent = '跑一次抓取测试';
+  renderCrawl(d);
+  loadUids();
+};
+
+// ---------- 页签切换 ----------
+const TABS = ['pool', 'netdisk', 'transfer', 'share', 'config'];
+const loadedTab = {};
+
+function loadTabData(name) {
+  if (loadedTab[name]) return;
+  loadedTab[name] = 1;
+  if (name === 'pool') loadPool();
+  else if (name === 'netdisk') loadNetdisk();
+  else if (name === 'share') loadShare();
+  else if (name === 'config') { loadConfig(); loadUids(); }
+}
+
+function showTab(name, opts) {
+  opts = opts || {};
+  if (TABS.indexOf(name) < 0) name = 'pool';
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.classList.toggle('on', t.dataset.tab === name);
+  });
+  document.querySelectorAll('[data-panel]').forEach(function (p) {
+    p.hidden = p.dataset.panel !== name;
+  });
+  try { localStorage.setItem('wx_tab', name); } catch (e) {}
+  if (!opts.silent && history.replaceState) history.replaceState(null, '', '#' + name);
+  loadTabData(name);
+  if (!opts.silent && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () { showTab(t.dataset.tab); });
+});
+// 手动改地址栏 #xxx 也跟随
+window.addEventListener('hashchange', function () {
+  showTab(location.hash.slice(1), { silent: true });
+});
+
+// ---------- 启动 ----------
+// 顶部状态灯和页签徽标都依赖这三份数据，先拉一遍并标记已加载，
+// 避免 showTab 再发一次重复请求
+loadedTab.pool = loadedTab.netdisk = loadedTab.config = loadedTab.share = 1;
+loadPool();
+loadNetdisk();
+loadConfig();
+loadUids();
+loadShare();
+
+const startTab = location.hash.slice(1) || (function () {
+  try { return localStorage.getItem('wx_tab') || 'pool'; } catch (e) { return 'pool'; }
+})();
+showTab(startTab, { silent: true });
+
+// ?swap=1 直接把换号区展开，方便存成书签（作用在当前默认账号上）
+if (location.search.indexOf('swap=1') > -1) {
+  const cur = qAccounts.find(x => x.is_active) || qAccounts[0];
+  if (cur) qOpenSwap(cur.id);
+}
+
+setInterval(loadPool, 20000);   // 冷却倒计时靠这个刷新
+</script>
+</body>
+</html>

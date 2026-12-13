@@ -1,0 +1,6 @@
+requests>=2.31
+Pillow>=10.0
+numpy>=1.24
+
+# 可选：开源抓图后端（tools/gdl.py），不装不影响主链路
+# gallery-dl>=1.32
