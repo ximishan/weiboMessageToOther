@@ -220,10 +220,11 @@ class XQueue:
         out["beat_age"] = int(time.time()) - self.last_beat() if self.last_beat() else -1
         return out
 
-    def recent(self, limit: int = 10) -> list[dict]:
+    def recent(self, limit: int = 10, offset: int = 0) -> list[dict]:
         rows = self.conn.execute(
             "SELECT id,mid,status,substr(text,1,60) text,result_url,error,created_at,updated_at"
-            " FROM x_jobs ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+            " FROM x_jobs ORDER BY id DESC LIMIT ? OFFSET ?",
+            (int(limit), int(offset))).fetchall()
         return [dict(r) for r in rows]
 
     def clear(self, keep_done: bool = True) -> int:

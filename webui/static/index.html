@@ -280,7 +280,7 @@
       <p style="margin:6px 0 0;color:var(--muted);font-size:12px">
         停止 = 停掉抓取 + 关掉发帖闸；<b>队列里已转存好的任务一条不删</b>，已取走的那条退回待发，恢复后按 3~5 分钟节奏继续。
       </p>
-      <pre class="log show" id="taskLog" style="margin-top:10px">点击「刷新日志」查看运行细节…</pre>
+      <pre class="log show" id="taskLog" style="margin-top:10px;max-height:none;overflow:visible">点击「刷新日志」查看运行细节…</pre>
     </div>
   </section>
 
@@ -514,6 +514,7 @@
           </tbody>
         </table>
       </div>
+      <p class="mono" id="xqMore" style="margin:10px 0 0;color:var(--muted);font-size:11.5px"></p>
     </div>
   </section>
 
@@ -1260,8 +1261,24 @@ const XQ_STATUS = {
   held: ['暂缓', 'tag-shared'], done: ['已发', 'tag-default'],
   failed: ['失败', 'tag-warn'], cancelled: ['已取消', 'tag-shared']
 };
-async function loadXq() {
-  const d = await api('/api/xq/list?limit=100');
+let xqOffset = 0, xqMore = true, xqLoading = false;
+function xqRow(j) {
+  const s = XQ_STATUS[j.status] || [j.status, 'tag-shared'];
+  const when = j.created_at ? new Date(j.created_at * 1000).toLocaleString('zh-CN', {hour12: false}) : '—';
+  const note = j.error ? `<span style="color:#f87171">${esc(j.error)}</span>`
+                       : esc((j.text || '').replace(/\n/g, ' ').slice(0, 90));
+  const link = j.result_url ? `<a href="${esc(j.result_url)}" target="_blank" rel="noopener">查看推文</a>`
+                            : (j.mid ? `<span class="mono" style="font-size:11px">${esc(j.mid)}</span>` : '—');
+  return `<tr><td class="mono">${j.id}</td><td class="mono" style="font-size:11px">${when}</td>`
+    + `<td><span class="${s[1]}">${s[0]}</span></td><td>${note}</td><td>${link}</td></tr>`;
+}
+async function loadXq(reset = true) {
+  if (xqLoading) return;
+  if (reset) { xqOffset = 0; xqMore = true; }
+  if (!xqMore) return;
+  xqLoading = true;
+  const d = await api(`/api/xq/list?limit=60&offset=${xqOffset}`);
+  xqLoading = false;
   if (!d.ok) return;
   const st = d.stats || {};
   const badge = $('#tabXq');
@@ -1272,22 +1289,23 @@ async function loadXq() {
     + ` · 脚本心跳 ${st.beat_age >= 0 ? st.beat_age + ' 秒前' : '无'}`;
   const body = $('#xqBody');
   if (!body) return;
-  if (!(d.jobs || []).length) {
-    body.innerHTML = '<tr><td colspan="5" class="empty">队列里还没有记录</td></tr>';
-    return;
+  const jobs = d.jobs || [];
+  if (reset || !jobs.length) {
+    body.innerHTML = jobs.length ? '' : '<tr><td colspan="5" class="empty">队列里还没有记录</td></tr>';
   }
-  body.innerHTML = d.jobs.map(j => {
-    const s = XQ_STATUS[j.status] || [j.status, 'tag-shared'];
-    const when = j.created_at ? new Date(j.created_at * 1000).toLocaleString('zh-CN', {hour12: false}) : '—';
-    const note = j.error ? `<span style="color:#f87171">${esc(j.error)}</span>`
-                         : esc((j.text || '').replace(/\n/g, ' ').slice(0, 90));
-    const link = j.result_url ? `<a href="${esc(j.result_url)}" target="_blank" rel="noopener">查看推文</a>`
-                              : (j.mid ? `<span class="mono" style="font-size:11px">${esc(j.mid)}</span>` : '—');
-    return `<tr><td class="mono">${j.id}</td><td class="mono" style="font-size:11px">${when}</td>`
-      + `<td><span class="${s[1]}">${s[0]}</span></td><td>${note}</td><td>${link}</td></tr>`;
-  }).join('');
+  body.insertAdjacentHTML('beforeend', jobs.map(xqRow).join(''));
+  xqOffset = d.offset != null ? d.offset : xqOffset + jobs.length;
+  xqMore = !!d.has_more;
+  const tip = $('#xqMore');
+  if (tip) tip.textContent = xqMore ? '继续往下拖，自动加载更早的记录…' : '已经到底了';
 }
-$('#btnXqRefresh').onclick = () => loadXq();
+$('#btnXqRefresh').onclick = () => loadXq(true);
+// 页面往下拖到底就接着加载，不设固定分页；日志区也跟着页面滚，不做内层滚动
+window.addEventListener('scroll', () => {
+  const panel = document.querySelector('[data-panel="xq"]');
+  if (!panel || panel.hidden || !xqMore || xqLoading) return;
+  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 160) loadXq(false);
+}, {passive: true});
 
 // ---------- 配置 ----------
 async function loadConfig() {

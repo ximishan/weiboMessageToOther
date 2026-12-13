@@ -818,10 +818,14 @@ def api_xq_stats():
 @app.get("/api/xq/list")
 def api_xq_list():
     """发帖队列全量记录：状态统计 + 最近 N 条，供管理页「发帖队列」页签显示。"""
-    n = min(500, max(20, int(request.args.get("limit", 100))))
+    n = min(500, max(1, int(request.args.get("limit", 100))))
+    off = max(0, int(request.args.get("offset", 0)))
     q = _xq()
     try:
-        return jsonify({"ok": True, "stats": q.stats(), "jobs": q.recent(n)})
+        # 多取一条判断是否还有下一页，前端往下拖时继续加载，不用分页按钮
+        rows = q.recent(n + 1, off)
+        return jsonify({"ok": True, "stats": q.stats(), "jobs": rows[:n],
+                        "has_more": len(rows) > n, "offset": off + len(rows[:n])})
     finally:
         q.close()
 
