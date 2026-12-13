@@ -574,6 +574,8 @@ class Pipeline:
         interval = int(self.cfg["runtime"].get("poll_interval", 120))
         jitter = int(self.cfg["runtime"].get("jitter", 10))
         window = float(self.cfg["weibo"].get("max_age_minutes", 10) or 0)
+        # 管理页「开始任务」按钮写这个文件来打断休眠，立即跑下一轮
+        wake = C.data_root(self.cfg) / "run_now.flag"
         log.info("开始轮询：每 %ds（抖动 %ds）一轮，只处理最近 %g 分钟的内容",
                  interval, jitter, window)
         while True:
@@ -589,6 +591,13 @@ class Pipeline:
                     jitter = int(self.cfg["runtime"].get("jitter", jitter))
             except Exception as e:                     # 配置写坏了也别停轮询
                 log.warning("重读配置失败，沿用上一版：%s", e)
+
+            try:
+                if wake.exists():
+                    wake.unlink(missing_ok=True)
+                    log.info("管理页触发立即抓取，提前开始本轮")
+            except Exception:
+                pass
 
             started = time.time()
             try:
@@ -610,7 +619,15 @@ class Pipeline:
                 left = target - time.time()
                 if left <= 0:
                     break
-                time.sleep(min(10.0, left))
+                # 每秒看一次唤醒文件：点了「开始任务」不用干等 120 秒
+                try:
+                    if wake.exists():
+                        wake.unlink(missing_ok=True)
+                        log.info("收到立即抓取信号，跳过剩余休眠")
+                        break
+                except Exception:
+                    pass
+                time.sleep(min(1.0, left))
                 try:
                     ni = int(C.load()["runtime"].get("poll_interval", interval))
                 except Exception:

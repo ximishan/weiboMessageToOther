@@ -261,6 +261,23 @@
     </div>
   </header>
 
+  <section class="card" style="border-color:#c9d8f0">
+    <div class="card-h">
+      <h2>开始任务</h2>
+      <span class="hint">粘贴微博主页链接 → 点按钮，立刻抓取、转存并进发帖队列</span>
+    </div>
+    <div class="card-b">
+      <div class="row">
+        <div class="field" style="flex:1;min-width:280px">
+          <label class="lbl">微博用户主页链接 / UID</label>
+          <input type="text" id="taskUrl" placeholder="https://weibo.com/u/7982893314" autocomplete="off">
+        </div>
+        <button class="primary" id="btnTaskStart" style="align-self:flex-end">开始任务</button>
+      </div>
+      <p class="mono" id="taskResult" style="margin:10px 0 0;color:var(--muted);font-size:12px">—</p>
+    </div>
+  </section>
+
   <nav class="tabs" role="tablist">
     <button class="tab on" data-tab="pool" role="tab">
       <span>Cookie 池</span><span class="tbd" id="tabPool">0</span>
@@ -1145,6 +1162,25 @@ window.delUid = async uid => {
   const d = await api(`/api/uids/${encodeURIComponent(uid)}`, {method: 'DELETE'});
   if (!d.ok) { toast(d.msg || '移除失败', true); return; }
   toast('已移除');
+  loadUids();
+  loadConfig();
+};
+
+// ---------- 一键开始任务 ----------
+$('#btnTaskStart').onclick = async () => {
+  const url = $('#taskUrl').value.trim();
+  const out = $('#taskResult');
+  if (!url) { out.textContent = '先粘贴微博主页链接或数字 UID'; toast('先粘贴微博主页链接', true); return; }
+  out.textContent = '正在加入监控并唤醒抓取…';
+  const d = await api('/api/task/start', {method: 'POST', body: JSON.stringify({url})});
+  if (!d.ok) {
+    out.textContent = d.msg || '启动失败';
+    toast(d.msg || '启动失败', true);
+    return;
+  }
+  out.textContent = `${d.msg} · ${d.watch}`;
+  toast('任务已开始');
+  $('#taskUrl').value = '';
   loadUids();
   loadConfig();
 };

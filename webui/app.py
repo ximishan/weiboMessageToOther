@@ -18,6 +18,7 @@ import argparse
 import json
 import logging
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -812,6 +813,51 @@ def api_xq_stats():
         return jsonify({"ok": True, "stats": q.stats(), "recent": q.recent(8)})
     finally:
         q.close()
+
+
+# ---------------- 一键开始任务 ----------------
+@app.post("/api/task/start")
+def api_task_start():
+    """把微博主页/UID 加入监控，确保 watch 在跑，并立刻抓一轮。
+
+     immediate 靠写 run_now.flag：watch 休眠时每秒检查一次，看到就跳过剩余等待。
+     这样同一时刻只有一个进程在处理，不会和管理页另起的一次性进程抢同一个 mid。
+    """
+    body = request.get_json(silent=True) or {}
+    raw = body.get("url") or body.get("uid") or ""
+    uid = C.norm_uid(raw)
+    if not uid:
+        return jsonify({"ok": False,
+                        "msg": "没从这段内容里识别出数字 UID，请粘贴 weibo.com/u/数字 的主页链接"}), 400
+
+    cfg = C.load()
+    uids = C.weibo_uids(cfg)
+    added = uid not in uids
+    if added:
+        save_cfg({"weibo": {"uids": uids + [uid]}})
+
+    # 幂等：已在跑就跳过，不会起第二个 watcher
+    try:
+        ps1 = ROOT / "tools" / "start_bg.ps1"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", str(ps1), "-Target", "watch"],
+            capture_output=True, text=True, timeout=30, creationflags=flags)
+        watch = (r.stdout or "").strip() or (r.stderr or "").strip() or "watch 已就绪"
+    except Exception as e:
+        watch = f"watch 启动检查失败：{e}"
+
+    try:
+        wake = C.data_root(C.load()) / "run_now.flag"
+        wake.parent.mkdir(parents=True, exist_ok=True)
+        wake.write_text(str(int(time.time())), encoding="utf-8")
+    except Exception as e:
+        return jsonify({"ok": False, "msg": f"已加入监控，但唤醒失败：{e}"}), 500
+
+    return jsonify({"ok": True, "uid": uid, "added": added,
+                    "watch": watch,
+                    "msg": f"已开始：UID {uid}，{'新增监控账号' if added else '账号已在监控列表'}，马上抓一轮"})
 
 
 # ---------------- 概要 ----------------
