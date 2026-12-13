@@ -112,8 +112,12 @@ class Pipeline:
         stats: dict = {}
         # 翻页上限只是兜底；真正决定抓多少的是时间窗，stop_before_ts 一到就停
         pages = max(1, int(w.get("max_pages", 3) or 3))
+        log.info("账号 %s：拉取时间线（最多 %d 页，窗口起点 %s）", uid, pages,
+                 time.strftime("%H:%M:%S", time.localtime(cutoff)) if cutoff else "不限")
         raw = self.wb.timeline(uid, max_pages=pages, stop_before_ts=cutoff, stats=stats)
         top_skipped = int(stats.get("top_skipped") or 0)
+        # 把「接口一条都没返回」和「有帖但都不在时间窗里」分开，日志里一眼看出卡在哪一步
+        log.info("账号 %s：接口返回 %d 条（置顶跳过 %d 条）", uid, len(raw), top_skipped)
         if not raw:
             log.info("账号 %s：没有可抓的微博（置顶跳过 %d 条）", uid, top_skipped)
             return []

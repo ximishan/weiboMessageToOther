@@ -273,8 +273,14 @@
           <input type="text" id="taskUrl" placeholder="https://weibo.com/u/7982893314" autocomplete="off">
         </div>
         <button class="primary" id="btnTaskStart" style="align-self:flex-end">开始任务</button>
+        <button id="btnTaskStop" style="align-self:flex-end">停止任务</button>
+        <button id="btnTaskLog" style="align-self:flex-end">刷新日志</button>
       </div>
       <p class="mono" id="taskResult" style="margin:10px 0 0;color:var(--muted);font-size:12px">—</p>
+      <p style="margin:6px 0 0;color:var(--muted);font-size:12px">
+        停止 = 停掉抓取 + 关掉发帖闸；<b>队列里已转存好的任务一条不删</b>，已取走的那条退回待发，恢复后按 3~5 分钟节奏继续。
+      </p>
+      <pre class="log show" id="taskLog" style="margin-top:10px">点击「刷新日志」查看运行细节…</pre>
     </div>
   </section>
 
@@ -1166,7 +1172,42 @@ window.delUid = async uid => {
   loadConfig();
 };
 
-// ---------- 一键开始任务 ----------
+// ---------- 一键开始 / 停止任务 + 日志 ----------
+let taskLogTimer = null;
+async function loadTaskLog() {
+  const d = await api('/api/task/log?lines=80');
+  const box = $('#taskLog');
+  if (!box) return;
+  if (!d.ok) { box.textContent = d.msg || '日志读取失败'; return; }
+  box.textContent = d.lines.join('\n');
+  box.scrollTop = box.scrollHeight;
+}
+function watchTaskLog(seconds = 20) {
+  clearInterval(taskLogTimer);
+  loadTaskLog();
+  let left = seconds;
+  taskLogTimer = setInterval(() => {
+    loadTaskLog();
+    left -= 3;
+    if (left <= 0) clearInterval(taskLogTimer);
+  }, 3000);
+}
+
+$('#btnTaskLog').onclick = () => loadTaskLog();
+
+$('#btnTaskStop').onclick = async () => {
+  if (!confirm('停止抓取和发帖？队列里的任务不会删除，恢复后继续发。')) return;
+  const out = $('#taskResult');
+  out.textContent = '正在停止…';
+  const d = await api('/api/task/stop', {method: 'POST', body: '{}'});
+  if (!d.ok) { out.textContent = d.msg || '停止失败'; toast(d.msg || '停止失败', true); return; }
+  const st = d.stats || {};
+  out.textContent = `${d.msg} · ${d.watch} · 队列：待发 ${st.pending || 0} / 已取走 ${st.claimed || 0} / 暂缓 ${st.held || 0}`;
+  toast('已停止');
+  watchTaskLog();
+  loadConfig();
+};
+
 $('#btnTaskStart').onclick = async () => {
   const url = $('#taskUrl').value.trim();
   const out = $('#taskResult');
@@ -1181,6 +1222,7 @@ $('#btnTaskStart').onclick = async () => {
   out.textContent = `${d.msg} · ${d.watch}`;
   toast('任务已开始');
   $('#taskUrl').value = '';
+  watchTaskLog();
   loadUids();
   loadConfig();
 };
@@ -1306,6 +1348,7 @@ loadNetdisk();
 loadConfig();
 loadUids();
 loadShare();
+loadTaskLog();
 
 const startTab = location.hash.slice(1) || (function () {
   try { return localStorage.getItem('wx_tab') || 'pool'; } catch (e) { return 'pool'; }

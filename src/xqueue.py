@@ -138,6 +138,14 @@ class XQueue:
         self.conn.commit()
         return cur.rowcount
 
+    def release_all(self) -> int:
+        """停止任务时把已取走（claimed）的任务放回 pending，一条都不丢。"""
+        cur = self.conn.execute(
+            "UPDATE x_jobs SET status='pending', updated_at=? WHERE status='claimed'",
+            (int(time.time()),))
+        self.conn.commit()
+        return cur.rowcount
+
     def claim(self, stale: int = 240) -> dict | None:
         """原子取一条 pending。BEGIN IMMEDIATE 保证两个标签页不会抢到同一条。"""
         self._requeue_stale(stale)

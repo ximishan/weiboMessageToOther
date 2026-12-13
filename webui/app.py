@@ -835,6 +835,7 @@ def api_task_start():
     added = uid not in uids
     if added:
         save_cfg({"weibo": {"uids": uids + [uid]}})
+    log.info("任务控制：开始 UID=%s（%s）", uid, "新增监控" if added else "已在监控列表")
 
     # 幂等：已在跑就跳过，不会起第二个 watcher
     try:
@@ -858,6 +859,52 @@ def api_task_start():
     return jsonify({"ok": True, "uid": uid, "added": added,
                     "watch": watch,
                     "msg": f"已开始：UID {uid}，{'新增监控账号' if added else '账号已在监控列表'}，马上抓一轮"})
+
+
+@app.post("/api/task/stop")
+def api_task_stop():
+    """停止抓取并关掉发帖闸；队列里的任务一条都不删，恢复后接着发。"""
+    try:
+        ps1 = ROOT / "tools" / "stop_watch.ps1"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1)],
+            capture_output=True, text=True, timeout=30, creationflags=flags)
+        watch = (r.stdout or "").strip() or (r.stderr or "").strip() or "watch 已停止"
+    except Exception as e:
+        watch = f"停止 watch 失败：{e}"
+
+    # 闸关掉：脚本再轮询也拿不到新 job。已 claimed 的那一条放回去，恢复后按顺序重发。
+    save_cfg({"x": {"browser": {"auto_post": False}}})
+    q = _xq()
+    try:
+        released = q.release_all()
+        stats = q.stats()
+    finally:
+        q.close()
+    log.info("任务控制：停止抓取；auto_post=false；队列保留（释放已取走 %d 条）", released)
+    return jsonify({"ok": True, "watch": watch, "released": released, "stats": stats,
+                    "msg": "已停止抓取与发帖；队列任务保留，恢复后按 3~5 分钟节奏继续"})
+
+
+@app.get("/api/task/log")
+def api_task_log():
+    """把运行日志尾部给页面显示，不用去 D 盘翻文件。"""
+    n = min(300, max(20, int(request.args.get("lines", 100))))
+    path = Path(C.load()["runtime"]["log"])
+    if not path.exists():
+        return jsonify({"ok": True, "path": str(path), "lines": ["（日志文件还没生成）"]})
+    try:
+        # 从尾部读，避免日志涨大后每次都整文件读进内存
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 200_000))
+            chunk = f.read().decode("utf-8", errors="replace")
+        lines = chunk.splitlines()[-n:]
+    except Exception as e:
+        return jsonify({"ok": False, "msg": str(e)}), 500
+    return jsonify({"ok": True, "path": str(path), "lines": lines})
 
 
 # ---------------- 概要 ----------------
