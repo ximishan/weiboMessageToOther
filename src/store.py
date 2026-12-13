@@ -97,6 +97,10 @@ class Store:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(posts)")}
         if "content_hash" not in cols:
             self.conn.execute("ALTER TABLE posts ADD COLUMN content_hash TEXT")
+        # 汇总帖条目的原始链接（未展开的短链也在里面）：文档全量落本地，
+        # 但只有真正要发的条目才去展开短链，否则 61 条 × 3 个短链要跑几百次请求
+        if "raw_links" not in cols:
+            self.conn.execute("ALTER TABLE posts ADD COLUMN raw_links TEXT")
         self.conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_posts_hash ON posts(content_hash)")
         # 历史行补指纹，否则老帖换 mid 重发时拦不住
@@ -151,7 +155,7 @@ class Store:
 
     def add_post(self, mid: str, uid: str, created_at: int, text: str, source_url: str,
                  has_netdisk: bool, status: str = "new",
-                 content_hash: str = "") -> bool:
+                 content_hash: str = "", raw_links: str = "") -> bool:
         """写入一条。命中内容指纹时返回 False（当作重复，不入库）。"""
         now = int(time.time())
         if content_hash:
@@ -160,15 +164,27 @@ class Store:
                 return False
         self.conn.execute(
             """INSERT INTO posts(mid,uid,created_at,text,source_url,has_netdisk,status,
-                                 fetched_at,updated_at,content_hash)
-               VALUES(?,?,?,?,?,?,?,?,?,?)
+                                 fetched_at,updated_at,content_hash,raw_links)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(mid) DO UPDATE SET text=excluded.text, has_netdisk=excluded.has_netdisk,
-                 updated_at=excluded.updated_at, content_hash=excluded.content_hash""",
+                 updated_at=excluded.updated_at, content_hash=excluded.content_hash,
+                 raw_links=COALESCE(NULLIF(excluded.raw_links,''), posts.raw_links)""",
             (mid, uid, created_at, text, source_url, 1 if has_netdisk else 0, status, now, now,
-             content_hash),
+             content_hash, raw_links),
         )
         self.conn.commit()
         return True
+
+    def raw_links_of(self, mid: str) -> list[str]:
+        """汇总条目的原始链接（未展开）。"""
+        row = self.conn.execute("SELECT raw_links FROM posts WHERE mid=?", (mid,)).fetchone()
+        if not row or not row["raw_links"]:
+            return []
+        try:
+            v = json.loads(row["raw_links"])
+            return [str(x) for x in v] if isinstance(v, list) else []
+        except (ValueError, TypeError):
+            return []
 
     def set_post_status(self, mid: str, status: str, error: str = "",
                         x_tweet_id: str = "") -> None:
@@ -221,19 +237,53 @@ class Store:
             "SELECT * FROM netdisk_links WHERE mid=? ORDER BY id", (mid,)
         ).fetchall()
 
+    def link_owner(self, url: str) -> str:
+        """这个源链接以前被哪条帖子转存过（返回 mid，空串=没见过）。
+
+        汇总帖是「补漏」用的：里面不少资源单帖已经发过一遍，
+        靠源链接认出旧面孔，避免同一条资源在 X 上出现两次。
+        """
+        row = self.conn.execute(
+            "SELECT mid FROM netdisk_links WHERE url=? ORDER BY id LIMIT 1", (url,)
+        ).fetchone()
+        return row["mid"] if row else ""
+
+    def post_status(self, mid: str) -> str:
+        row = self.conn.execute("SELECT status FROM posts WHERE mid=?", (mid,)).fetchone()
+        return row["status"] if row else ""
+
+    def published_texts(self) -> list[tuple[str, str]]:
+        """本地已经发过 / 已经转存过的内容（mid, text）。
+
+        汇总帖是「补漏」用的：判重要拿它跟这些内容比书名号里的剧名，
+        命中就说明这部漫剧已经发过，不必再转存一遍。
+        判「已发布」的依据：帖子状态是 posted/transferred，
+        或者它名下已经有转存成功的网盘链接。
+        """
+        rows = self.conn.execute(
+            """SELECT p.mid, p.text FROM posts p
+               WHERE p.status IN ('posted','transferred')
+                  OR EXISTS (SELECT 1 FROM netdisk_links l
+                             WHERE l.mid = p.mid AND l.status='saved')"""
+        ).fetchall()
+        return [(r["mid"], r["text"] or "") for r in rows]
+
     def pending_posts(self, limit: int = 20, max_attempts: int = 3,
                       since_ts: int = 0) -> list[sqlite3.Row]:
         """待处理的帖子。since_ts 给定时只取窗口内的，旧积压不参与发布。
 
         held 也算待处理：它是被节流/停发开关挡下的，不占 attempts，
         下一轮会重新检查闸门，条件一满足就发出去。
+
+        汇总帖的子条目（mid 带 #）不吃时间窗：它们是「补漏」清单，
+        本身就要按 3~5 分钟一条慢慢发，用单帖的 10 分钟窗口砍会把队列清空。
         """
         sql = ("SELECT * FROM posts WHERE status IN ('new','failed','held') AND attempts < ?")
         args: list = [max_attempts]
         if since_ts:
-            sql += " AND created_at >= ?"
+            sql += " AND (created_at >= ? OR mid LIKE '%#%')"
             args.append(since_ts)
-        sql += " ORDER BY created_at ASC LIMIT ?"
+        sql += " ORDER BY created_at ASC, mid ASC LIMIT ?"
         args.append(limit)
         return self.conn.execute(sql, tuple(args)).fetchall()
 
@@ -242,12 +292,14 @@ class Store:
 
         held 也要一起过期：它只是被停发/节流闸门挡下的，窗口一过就没有再发的意义，
         留在库里会一直挂在待处理列表里。
+        汇总帖子条目（mid 带 #）豁免：它们靠节流排队，不靠时间窗。
         """
         if not cutoff:
             return 0
         cur = self.conn.execute(
             """UPDATE posts SET status='expired', error='超出时间窗未处理', updated_at=?
-               WHERE status IN ('new','failed','held') AND created_at < ?""",
+               WHERE status IN ('new','failed','held') AND created_at < ?
+                 AND mid NOT LIKE '%#%'""",
             (int(time.time()), cutoff))
         self.conn.commit()
         return cur.rowcount or 0

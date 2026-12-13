@@ -754,8 +754,9 @@ def api_xq_next():
         if not b.get("auto_post", True):
             return jsonify({"ok": True, "job": None, "hold": "auto_post 已关闭",
                             "stats": q.stats()})
-        ok, why = q.throttle(int(b.get("min_interval_sec", 300) or 0),
-                             int(b.get("daily_max", 20) or 0))
+        ok, why = q.throttle(int(b.get("min_interval_sec", 180) or 0),
+                             int(b.get("daily_max", 20) or 0),
+                             int(b.get("max_interval_sec", 0) or 0))
         if not ok:
             log.info("节流中，暂不发任务：%s", why)
             return jsonify({"ok": True, "job": None, "hold": why, "stats": q.stats()})

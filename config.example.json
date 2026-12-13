@@ -12,7 +12,9 @@
     "only_with_netdisk": true,
     "max_parse": 30,
     "max_age_minutes": 10.0,
-    "publish_max_age_minutes": 10.0
+    "publish_max_age_minutes": 10.0,
+    "digest_max_entries": 5,
+    "digest_strict_titles": false
   },
   "media": {
     "dir": "data/media",
@@ -58,6 +60,8 @@
         "xunlei": ""
       },
       "share_period": 0,
+      "merge_same_name": true,
+      "reuse_share": true,
       "timeout": 900
     },
     "publish_all_pans": true
@@ -83,7 +87,8 @@
     "browser": {
       "timeout": 180,
       "auto_post": false,
-      "min_interval_sec": 600,
+      "min_interval_sec": 180,
+      "max_interval_sec": 300,
       "daily_max": 10
     },
     "pan_hints": {

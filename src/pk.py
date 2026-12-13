@@ -59,6 +59,10 @@ class PkBridge:
         self.target_dir = (pk.get("target_dir") or "/").rstrip("/") or "/"
         self.acc_id = pk.get("acc_id") or {}
         self.period = int(pk.get("share_period") or 0)
+        # 同名合并：目标目录已有同名目录时只补差异，不新建 (1)(2) 副本
+        self.merge = bool(pk.get("merge_same_name", True))
+        # 目录已经分享过就沿用原链接（内容更新，旧链接自动跟着更新）
+        self.reuse_share = bool(pk.get("reuse_share", True))
         self.timeout = int(pk.get("timeout") or 900)
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
@@ -192,6 +196,7 @@ class PkBridge:
             d = self.call("transfer_share", pan=pan, url=url, pwd=pwd or "",
                           target_dir=target_dir or self.target_dir,
                           title=title or "", period=self.period,
+                          merge=self.merge, reuse_share=self.reuse_share,
                           acc_id=self.acc_id.get(pan, ""))
         except PkError as e:
             return {"ok": False, "share_url": "", "passcode": "", "save_path": "",
@@ -204,6 +209,8 @@ class PkBridge:
             "name": d.get("name", ""),
             "msg": d.get("msg", ""),
             "account": d.get("account", ""),
+            "merged": bool(d.get("merged")),
+            "stat": d.get("stat") or {},
         }
 
     def transfer_items(self, pan: str, url: str, pwd: str, fids: list[str],

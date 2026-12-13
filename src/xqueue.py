@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import random
 import sqlite3
 import time
 from pathlib import Path
@@ -63,11 +64,35 @@ class XQueue:
         self.conn.commit()
         return int(cur.lastrowid)
 
-    def throttle(self, min_gap: int, daily_max: int) -> tuple[bool, str]:
-        """发送节流：距上一条不足 min_gap 秒、或今天已发满 daily_max 条就不给任务。
+    def _gap_for(self, last_ts: int, lo: int, hi: int) -> int:
+        """这一条要等多久。lo~hi 之间随机，但同一条发出去之前不许重抽。
+
+        重抽的话每次轮询都会摇到 lo，等于固定按最小间隔发；
+        绑定到「上一条的完成时间」上，才是真的 3~5 分钟随机。
+        """
+        hi = max(lo, int(hi or 0))
+        row = self.conn.execute(
+            "SELECT v FROM x_heartbeat WHERE k='gap'").fetchone()
+        cur = row["v"] if row else ""
+        if cur.startswith(f"{last_ts}:"):
+            try:
+                return int(cur.split(":", 1)[1])
+            except ValueError:
+                pass
+        gap = random.randint(lo, hi) if hi > lo else lo
+        self.conn.execute(
+            "INSERT INTO x_heartbeat(k,v) VALUES('gap',?) "
+            "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (f"{last_ts}:{gap}",))
+        self.conn.commit()
+        return gap
+
+    def throttle(self, min_gap: int, daily_max: int, max_gap: int = 0) -> tuple[bool, str]:
+        """发送节流：距上一条不足间隔、或今天已发满 daily_max 条就不给任务。
 
         这是防封号的主要闸门，挡在脚本取任务之前 —— 脚本只是轮询，服务端不给 job
         它就什么都不做，比在脚本里加冷却可靠（脚本可能被更新/换浏览器）。
+
+        min_gap~max_gap 是「两条之间隔多久」的随机区间（秒）。传 max_gap=0 就是固定间隔。
         """
         now = int(time.time())
         if daily_max > 0:
@@ -82,8 +107,11 @@ class XQueue:
             row = self.conn.execute(
                 "SELECT updated_at FROM x_jobs WHERE status='done'"
                 " ORDER BY updated_at DESC LIMIT 1").fetchone()
-            if row and row["updated_at"] and now - int(row["updated_at"]) < min_gap:
-                return False, f"距上一条仅 {now - int(row['updated_at'])}s，最小间隔 {min_gap}s"
+            if row and row["updated_at"]:
+                last = int(row["updated_at"])
+                need = self._gap_for(last, int(min_gap), int(max_gap or 0))
+                if now - last < need:
+                    return False, f"距上一条仅 {now - last}s，本条需满 {need}s"
         return True, ""
 
     def active_for(self, mid: str) -> dict | None:

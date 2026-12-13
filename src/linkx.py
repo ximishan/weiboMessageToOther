@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import html
 import re
 import time
 from dataclasses import dataclass
@@ -97,9 +98,19 @@ def expand_short(url: str, timeout: int = 10) -> str:
     loc = r.headers.get("Location")
     if loc and loc.startswith("http"):
         return loc
-    # 少数短链返回 200 + JS 跳转
-    m = re.search(r"(?:url|URL)\s*=\s*['\"](https?://[^'\"]+)", r.text or "")
-    return m.group(1) if m else url
+    # 少数短链返回 200 + 跳转页。实测有两种形态，都要认：
+    #   ① JS：var url = "https://..."   /  window.location = "https://..."
+    #   ② 老式 302 页面：<A HREF="https://...">here</A>（汇总帖正文里那条就是这种，
+    #      不认的话整条汇总帖会被判成「没有网盘链接」直接跳过）
+    body = r.text or ""
+    for pat in (r"(?:url|URL)\s*=\s*['\"](https?://[^'\"]+)",
+                r"(?:location|Location)\s*(?:=|\.href\s*=)\s*['\"](https?://[^'\"]+)",
+                r"<a\b[^>]*href=[\"'](https?://[^\"']+)",
+                r"<meta\b[^>]*url=[\"'](https?://[^\"']+)"):
+        m = re.search(pat, body)
+        if m:
+            return html.unescape(m.group(1))
+    return url
 
 
 def extract_links(text: str, expand: bool = True, throttle: float = 0.8) -> list[Link]:

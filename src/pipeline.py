@@ -2,12 +2,13 @@
 """主流水线：抓微博 → 提链接 → 下图片 → 转存网盘 → 发 X。"""
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import compose, linkx, netdisk
+from . import compose, linkx, netdisk, sdoc, titles
 from . import cfg as C
 from .cookiepool import CookiePool, CookiePoolError
 from .media import MediaDownloader, cleanup_empty
@@ -23,7 +24,8 @@ log = logging.getLogger("pipeline")
 # 正文里出现这些串才值得入库（省掉无资源的日常帖）
 NETDISK_HINT = ("pan.quark.cn", "pan.baidu.com", "aliyundrive", "alipan.com",
                 "drive.uc.cn", "115.com", "cloud.189.cn", "pan.xunlei.com",
-                "123pan.com", "caiyun.139.com", "share.weiyun.com", "t.cn")
+                "123pan.com", "caiyun.139.com", "share.weiyun.com", "t.cn",
+                "sdocapp.com")     # 汇总帖正文只有文档链接，资源在文档里
 
 
 @dataclass
@@ -192,6 +194,106 @@ class Pipeline:
                      stat["new"], stat["skipped"], stat["duplicate"])
         return stat
 
+    # ---------------- 汇总帖展开 ----------------
+    @staticmethod
+    def _find_doc(post: Post) -> list[str]:
+        """找出汇总帖里的文档链接。
+
+        正文里常只有一条 t.cn 短链（url_struct 里才有 long_url），
+        两种来源都要看；短链要展开才知道落地是不是文档。
+        """
+        docs = sdoc.find_doc_urls(post.all_text)
+        if docs:
+            return docs
+        for short in dict.fromkeys(linkx.SHORT.findall(post.all_text or "")):
+            real = linkx.expand_short(short)
+            if sdoc.is_doc_url(real):
+                return [real]
+        return []
+
+    def _process_digest(self, mid: str, post: Post, doc_url: str) -> Result:
+        """汇总帖：文档里每个条目当一条独立资源走完整流程。
+
+        流程（按用户口径）：
+          1. 把文档里的全部条目拉到本地，每个条目落一行 posts（mid = 父mid#序号），
+             链接落 netdisk_links —— 就算最后不发，本地也有完整清单可查。
+          2. 拿书名号里的剧名跟本地已发布/已转存的内容比：命中就是同一部漫剧，
+             直接跳过，不转存。
+          3. 没命中的进队列，由 X 侧节流按 3~5 分钟一条慢慢发。
+        """
+        entries = sdoc.entries_from_url(doc_url)
+        if not entries:
+            self.store.set_post_status(mid, "skipped", f"汇总文档没解析出条目：{doc_url}")
+            return Result(mid, "skipped", "汇总文档为空")
+
+        # 本地已发过的剧名 → mid（书名号里的内容；没书名号的走兜底去噪）
+        strict = bool(self.cfg["weibo"].get("digest_strict_titles", False))
+        known: dict[str, str] = {}
+        for o_mid, o_text in self.store.published_texts():
+            k = titles.drama_key(o_text, fallback=not strict)
+            if k and k not in known:
+                known[k] = o_mid
+
+        cap = int(self.cfg["weibo"].get("digest_max_entries", 0) or 0)   # 0 = 不限
+        stat = {"total": len(entries), "no_link": 0, "same_drama": 0, "dup": 0,
+                "queued": 0, "deferred": 0}
+        done: list[str] = []
+        for i, e in enumerate(entries, 1):
+            title = (e.get("title") or "").strip()
+            raw = [u for u in (e.get("links") or []) if u]
+            child = f"{mid}#{i:03d}"
+            # 全部条目先落库（原始链接一起存）：这就是「拉到本地」，发不发都能查。
+            # 短链不在这里展开 —— 61 条 × 3 个短链就是近两百次请求，
+            # 只有真要发的条目才付这个代价。
+            fp = Store.fingerprint(title)
+            if not self.store.add_post(child, post.uid, post.created_at, title, doc_url,
+                                       True, "new", content_hash=fp,
+                                       raw_links=json.dumps(raw, ensure_ascii=False)):
+                stat["dup"] += 1
+                continue
+            if not raw:
+                self.store.set_post_status(child, "skipped", "条目里没有链接")
+                stat["no_link"] += 1
+                continue
+
+            # 同一部漫剧（书名号内容一致）→ 不转存、不进队列
+            key = titles.drama_key(title, fallback=not strict)
+            if key and key in known:
+                self.store.set_post_status(
+                    child, "skipped", f"同一部漫剧，已由 {known[key]} 发过（剧名「{key}」）")
+                stat["same_drama"] += 1
+                log.info("汇总条目 %s《%s》与 %s 同剧，跳过转存", child, key, known[key])
+                continue
+            if key:
+                known[key] = child          # 同一份文档里重复出现的也只留第一条
+
+            if cap and len(done) >= cap:
+                stat["deferred"] += 1      # 留在库里（new），下一轮接着发
+                continue
+
+            # 要发了才展开短链、认网盘、找提取码
+            links = linkx.extract_links("\n".join([title] + raw))
+            if not links:
+                self.store.set_post_status(child, "skipped", "条目里没有可识别的网盘链接")
+                stat["no_link"] += 1
+                continue
+            for l in links:
+                self.store.add_link(child, l.provider, l.url, l.passcode)
+            r = self.process(child)
+            done.append(r.status)
+            stat["queued"] += 1
+            log.info("汇总条目 %s《%s》→ %s", child, title[:24], r.status)
+
+        self.store.set_post_status(
+            mid, "transferred",
+            f"汇总展开 {len(entries)} 条：处理 {len(done)} / 同剧跳过 {stat['same_drama']} / "
+            f"无链接 {stat['no_link']} / 重复 {stat['dup']} / 留待下轮 {stat['deferred']}")
+        log.info("汇总帖 %s 完成：%s，状态分布 %s", mid, stat,
+                 {s: done.count(s) for s in set(done)})
+        return Result(mid, "digest",
+                      f"展开 {len(entries)} 条：处理 {len(done)}，同剧跳过 {stat['same_drama']}，"
+                      f"无链接 {stat['no_link']}，重复 {stat['dup']}，留待下轮 {stat['deferred']}")
+
     # ---------------- 处理单条 ----------------
     def process(self, mid: str) -> Result:
         row = self.store.conn.execute("SELECT * FROM posts WHERE mid=?", (mid,)).fetchone()
@@ -200,25 +302,41 @@ class Pipeline:
         if row["status"] == "posted":
             return Result(mid, "posted", "已发过", row["x_tweet_id"] or "")
 
-        # 重新取一次详情，保证长文/图片/评论都是最新的
-        try:
-            mb = self._fetch_mblog(mid)
-            post = self.wb.to_post(mb, fetch_long=True, fetch_comments=False) \
-                if mb else self._row_to_post(row)
-        except Exception as e:
-            log.warning("重取详情失败 mid=%s，用库里快照: %s", mid, e)
+        # 汇总帖的子条目（mid 形如 父mid#007）库里就是最终内容，
+        # 再去微博接口取一次只会白跑一趟请求；链接也已经在展开时写进 netdisk_links
+        if "#" in mid:
             post = self._row_to_post(row)
-
-        links = linkx.extract_links(post.all_text)
-        # 正文里没链接时再翻评论（很多博主把网盘放在置顶评论）
-        if not links and self.cfg["weibo"].get("fetch_comments", True):
-            ctext, clinks = self.wb.comments(
-                mid, post.uid, pages=int(self.cfg["weibo"].get("comment_pages", 2)))
-            if ctext or clinks:
-                post.comments_text = ctext
-                post.links = list(dict.fromkeys(post.links + clinks))
-                links = linkx.extract_links(post.all_text)
+            links = [linkx.Link(r["provider"], r["url"], r["passcode"] or "")
+                     for r in self.store.links_of(mid)]
+            if not links:
+                # 上一轮只落库没展开（超本轮上限的条目）：现在补展开
+                raw = self.store.raw_links_of(mid)
+                links = linkx.extract_links("\n".join([post.text] + raw)) if raw else []
+                for l in links:
+                    self.store.add_link(mid, l.provider, l.url, l.passcode)
+        else:
+            # 重新取一次详情，保证长文/图片/评论都是最新的
+            try:
+                mb = self._fetch_mblog(mid)
+                post = self.wb.to_post(mb, fetch_long=True, fetch_comments=False) \
+                    if mb else self._row_to_post(row)
+            except Exception as e:
+                log.warning("重取详情失败 mid=%s，用库里快照: %s", mid, e)
+                post = self._row_to_post(row)
+            links = linkx.extract_links(post.all_text)
+            # 正文里没链接时再翻评论（很多博主把网盘放在置顶评论）
+            if not links and self.cfg["weibo"].get("fetch_comments", True):
+                ctext, clinks = self.wb.comments(
+                    mid, post.uid, pages=int(self.cfg["weibo"].get("comment_pages", 2)))
+                if ctext or clinks:
+                    post.comments_text = ctext
+                    post.links = list(dict.fromkeys(post.links + clinks))
+                    links = linkx.extract_links(post.all_text)
         if not links:
+            # 汇总帖：正文只有一个文档链接，资源全在文档里 —— 拆成子条目逐条走
+            docs = self._find_doc(post)
+            if docs:
+                return self._process_digest(mid, post, docs[0])
             self.store.set_post_status(mid, "skipped", "正文与评论里没有网盘链接")
             return Result(mid, "skipped", "无网盘链接")
 
@@ -311,8 +429,9 @@ class Pipeline:
                 return Result(mid, "held", "自动发帖已关闭")
             try:
                 ok, why = self.x.queue.throttle(
-                    int(b.get("min_interval_sec", 300) or 0),
-                    int(b.get("daily_max", 20) or 0))
+                    int(b.get("min_interval_sec", 180) or 0),
+                    int(b.get("daily_max", 20) or 0),
+                    int(b.get("max_interval_sec", 0) or 0))
             except Exception:
                 ok, why = True, ""
             if not ok:
