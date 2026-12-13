@@ -834,6 +834,10 @@ def api_config_get():
         "auto_transfer": c["netdisk"].get("auto_transfer", True),
         "dry_run": c["runtime"].get("dry_run", False),
         "template": c["x"].get("template", ""),
+        "auto_post": bool(c["x"].get("browser", {}).get("auto_post", False)),
+        "x_min_interval_sec": int(c["x"].get("browser", {}).get("min_interval_sec", 180) or 0),
+        "x_max_interval_sec": int(c["x"].get("browser", {}).get("max_interval_sec", 0) or 0),
+        "x_daily_max": int(c["x"].get("browser", {}).get("daily_max", 10) or 0),
         "has_x_cookie": bool((c["x"].get("cookie_mode") or {}).get("auth_token")),
         "has_x_oauth": bool((c["x"].get("oauth1_mode") or {}).get("consumer_key")),
         # 数据落点：库 / 日志 / 图片全在这里，用户可据此确认没写 C 盘
@@ -886,6 +890,21 @@ def api_config_set():
         upd.setdefault("weibo", {})["publish_max_age_minutes"] = max(0.0, v)
     if "poll_interval" in body:
         upd.setdefault("runtime", {})["poll_interval"] = max(60, int(float(body["poll_interval"])))
+    # X 发帖间隔：服务端节流，两条之间随机隔 min~max 秒；max=0 表示固定 min
+    xkeys = ("auto_post", "x_min_interval_sec", "x_max_interval_sec", "x_daily_max")
+    xb = upd.setdefault("x", {}).setdefault("browser", {}) if any(k in body for k in xkeys) else {}
+    if "auto_post" in body:
+        xb["auto_post"] = bool(body["auto_post"])
+    if "x_min_interval_sec" in body:
+        xb["min_interval_sec"] = max(0, int(float(body["x_min_interval_sec"])))
+    if "x_max_interval_sec" in body:
+        xb["max_interval_sec"] = max(0, int(float(body["x_max_interval_sec"])))
+    if "x_daily_max" in body:
+        xb["daily_max"] = max(0, int(float(body["x_daily_max"])))
+    if xb:
+        lo, hi = int(xb.get("min_interval_sec", 0)), int(xb.get("max_interval_sec", 0))
+        if hi and hi < lo:
+            return jsonify({"ok": False, "msg": "最大间隔不能小于最小间隔"}), 400
     if "remove_watermark" in body:
         upd.setdefault("media", {})["remove_watermark"] = bool(body["remove_watermark"])
     if "auto_transfer" in body:

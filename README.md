@@ -159,13 +159,16 @@ developer.x.com 建 App，权限设 **Read and Write**，拿四项填进 `x.oaut
 | 闸门 | 配置 | 作用 |
 |---|---|---|
 | 总闸 | `x.browser.auto_post` | `false` 时脚本只心跳不发帖 |
-| 最小间隔 | `x.browser.min_interval_sec` | 距上一条不足 N 秒就不给任务 |
+| 最小间隔 | `x.browser.min_interval_sec` | 距上一条不足 N 秒就不给任务，默认 `180`（3 分钟） |
+| 最大间隔 | `x.browser.max_interval_sec` | 实际间隔在 min~max 之间随机，默认 `300`（5 分钟）；`0` = 固定用最小间隔 |
 | 每日上限 | `x.browser.daily_max` | 当天已发满 N 条就不给任务 |
 
-节流逻辑在服务端（`src/xqueue.py:throttle`），挡在脚本取任务之前 —— 脚本只是轮询，服务端不给 job 它什么都不做。
+这四项在管理页「配置」页签可直接改（X 最小间隔 / X 最大间隔 / X 每日上限 / 自动发 X），等价于改 `config.json` 里 `x.browser` 的同名字段；watch 每轮开头重载配置，下一轮就生效，不用重启。
+
+节流逻辑在服务端（`src/xqueue.py:throttle`），挡在脚本取任务之前 —— 脚本只是轮询，服务端不给 job 它什么都不做。间隔绑定**上一条发帖完成时间**，每两条单独抽一个随机值并缓存住，不会因为多次轮询而反复重抽。
 
 > **实测教训**：脚本装上后曾在 2 分半钟里连发 11 条（间隔 10~30 秒），典型 spam 节奏。
-> 所以默认 `auto_post: false`，`min_interval_sec: 600`，`daily_max: 10`。别为了快把它调小。
+> 所以默认 `auto_post: false`，`min_interval_sec: 180`，`max_interval_sec: 300`，`daily_max: 10`。别为了快把它调小。
 
 另外 `weibo.publish_max_age_minutes` 是**发布窗口**（第二道闸）：抓进来的帖压在库里超过 N 分钟还没发出去，就直接标 `expired` 不再发布。设 `0` = 跟随 `max_age_minutes`。
 
@@ -356,7 +359,8 @@ python -u tools/run_digest.py --url https://weibo.com/u/7982893314/RvIYnm1Uq    
 | `reply_link_when_long` | `true` | 正文被截断时，在自己帖子下回一条完整正文 |
 | `browser.timeout` | `180` | 脚本多久没回执就判失败 |
 | `browser.auto_post` | `false` | **总闸**。改 `true` 才会发帖 |
-| `browser.min_interval_sec` | `600` | 两条之间最小间隔秒数 |
+| `browser.min_interval_sec` | `180` | 两条之间最小间隔秒数（管理页「X 最小间隔」） |
+| `browser.max_interval_sec` | `300` | 两条之间最大间隔秒数，`0` = 固定间隔（管理页「X 最大间隔」） |
 | `browser.daily_max` | `10` | 每天最多发几条 |
 | `pan_hints` | `{"quark": "…"}` | 按盘追加提示语，跟在链接后面 |
 

@@ -524,6 +524,21 @@ uid:5555555555"></textarea>
         </div>
       </div>
       <div class="row" style="margin-top:14px">
+        <div class="field" style="max-width:170px">
+          <label class="lbl" title="X 发帖节流：两条之间最少隔多少秒。默认 180 秒（3 分钟）">X 最小间隔（秒）</label>
+          <input type="number" id="cXMin" step="30" min="0" max="86400">
+        </div>
+        <div class="field" style="max-width:170px">
+          <label class="lbl" title="X 发帖节流：两条之间最多隔多少秒，实际间隔在最小~最大之间随机。0 = 固定用最小间隔。默认 300 秒（5 分钟）">X 最大间隔（秒）</label>
+          <input type="number" id="cXMax" step="30" min="0" max="86400">
+        </div>
+        <div class="field" style="max-width:150px">
+          <label class="lbl" title="每天最多发几条，0 = 不限">X 每日上限</label>
+          <input type="number" id="cXDaily" step="1" min="0" max="1000">
+        </div>
+        <label class="switch"><input type="checkbox" id="cXAuto"><span>自动发 X</span></label>
+      </div>
+      <div class="row" style="margin-top:14px">
         <label class="switch"><input type="checkbox" id="cWm"><span>擦除图片水印</span></label>
         <label class="switch"><input type="checkbox" id="cAuto"><span>自动转存网盘</span></label>
       </div>
@@ -1144,6 +1159,10 @@ async function loadConfig() {
   if ($('#cParse')) $('#cParse').value = c.max_parse;
   if ($('#cPoll')) $('#cPoll').value = c.poll_interval;
   if ($('#cAge')) $('#cAge').value = c.max_age_minutes;
+  if ($('#cXMin')) $('#cXMin').value = c.x_min_interval_sec;
+  if ($('#cXMax')) $('#cXMax').value = c.x_max_interval_sec;
+  if ($('#cXDaily')) $('#cXDaily').value = c.x_daily_max;
+  if ($('#cXAuto')) $('#cXAuto').checked = !!c.auto_post;
   $('#cWm').checked = !!c.remove_watermark;
   $('#cAuto').checked = !!c.auto_transfer;
   const xMode = c.has_x_cookie ? 'X cookie' : (c.has_x_oauth ? 'X OAuth1' : 'X 未配置');
@@ -1161,6 +1180,10 @@ $('#btnCfgSave').onclick = async () => {
     max_parse: parseInt($('#cParse') ? $('#cParse').value : 30) || 30,
     poll_interval: parseInt($('#cPoll') ? $('#cPoll').value : 120) || 120,
     max_age_minutes: parseFloat($('#cAge') ? $('#cAge').value : 10) || 10,
+    x_min_interval_sec: parseInt($('#cXMin') ? $('#cXMin').value : 180) || 0,
+    x_max_interval_sec: parseInt($('#cXMax') ? $('#cXMax').value : 300) || 0,
+    x_daily_max: parseInt($('#cXDaily') ? $('#cXDaily').value : 10) || 0,
+    auto_post: $('#cXAuto').checked,
     remove_watermark: $('#cWm').checked,
     auto_transfer: $('#cAuto').checked
   };
