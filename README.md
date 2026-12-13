@@ -652,7 +652,7 @@ UPDATE posts SET attempts=0, status='failed' WHERE mid='...';
 |---|---|---|
 | 微博 `432` / `ok:-100` | Cookie 失效 | 换 `weibo.cookie`，或管理页加新 Cookie |
 | X `429` | 限流 | 日志会算出需要等待的秒数；调大 `min_interval_sec` |
-| X 队列任务一直 pending | 油猴脚本没在线 | 打开 `x.com/home` 标签页并保持开着；或 `auto_post` 是 `false` |
+| X 队列任务一直 pending | 油猴脚本没在线 | 见下方「任务 pending 却不发」排查顺序 |
 | 夸克 `-2101` | 分享链接格式不对或被取消 | 检查源链接 |
 | 夸克转存失败 `code` 非 0 | 换号期间未授权 | 管理页 `#netdisk` 重新登录 |
 | 百度「转存文件数超限」 | 非会员有转存文件数上限 | 换会员号，或只用夸克 |
@@ -662,6 +662,19 @@ UPDATE posts SET attempts=0, status='failed' WHERE mid='...';
 | 帖子里的夸克链接点开显示「该链接暂时无法访问」 | **夸克对 X App 内置浏览器 UA 有风控** | 不是链接失效。用浏览器打开就正常；`x.pan_hints` 会自动加提示语 |
 
 > 夸克链接「失效」这条实测过：15 条分享匿名调接口全部 `audit_status=4` 审核通过、`status=1`、`violation_cnt=0`、永久有效；PC / Safari / Android Chrome UA 渲染都正常，**只有 `Twitter for iPhone` UA 被拦**。`?entry=ucpro`、结尾加 `/`、`quark.cn/s/xxx` 三种写法都绕不开。
+
+### 任务 pending 却不发：排查顺序
+
+服务端只把任务备好放进 `x_jobs`，**真正点 Post 的是 x.com 页面里的油猴脚本**。队列一直 pending 时按这个顺序查，每步都能定位一个独立故障：
+
+1. **脚本有没有心跳**：`curl -s http://127.0.0.1:8791/api/xq/stats`，看 `beat_age`。持续增长的秒数 = 脚本没在轮询；脚本正常时每 5 秒会跳一次（`beat_age` 一直是 0~5）。
+   - 注意：直接调 `/api/xq/next` 也会记一次心跳，会造假象。要看"自己会不会跳"，得隔 10 秒看两次。
+2. **x.com 标签页开没开 / 页面是不是错误页**：`ERR_CONNECTION_TIMED_OUT` 时脚本无法加载。国内网络要确认代理（本项目用 `127.0.0.1:7897`），必要时开系统代理。
+3. **油猴脚本是不是被禁用了**：打开 Tampermonkey 面板，找「Weibo→X 自动发帖（本地队列桥）」，开关必须是**彩色**。灰色就是禁用的——即使代码在、页面也开着，脚本也不会执行。
+   - 被禁用时：关掉 Chrome → `python tools/enable_x_script.py`（改油猴 LevelDB 里的 `enabled` 并重算 CRC，自动备份）→ 重开 Chrome 加载 `x.com/home`。
+4. **确认脚本文件在安装源上**：脚本 fileURL 是 `http://127.0.0.1:8792/tools/x_autopost.user.js`，油猴更新检查会访问它。起服务：`python -m http.server 8792 --bind 127.0.0.1`（脚本代码本身存在油猴库里，8792 不在线一般不影响执行，只影响更新检查）。
+
+本次实战（2026-12-13）就是第 3 条：脚本在油猴里但开关是灰的，队列堆着不发。启用后脚本立刻恢复心跳、任务从 pending 变 done，推文链接写回 `x_jobs.result_url`。
 
 ---
 
