@@ -219,6 +219,11 @@
     overflow:auto;display:none
   }
   .log.show{display:block}
+  /* 任务日志：独立内层滚动，默认高度收小 */
+  #taskLog{margin-top:10px;max-height:150px;overflow:auto}
+  /* 发帖队列：独立内层滚动，框放大；表头贴顶固定 */
+  #xqWrap{max-height:460px;overflow:auto}
+  #xqWrap thead th{position:sticky;top:0;background:var(--card);z-index:2}
   .log .t-ok{color:#4ade80}
   .log .t-bad{color:#f87171}
   .log .t-dim{color:#7b8494}
@@ -284,7 +289,7 @@
       <p style="margin:6px 0 0;color:var(--muted);font-size:12px">
         停止 = 停掉抓取 + 关掉发帖闸；<b>队列里已转存好的任务一条不删</b>，已取走的那条退回待发，恢复后按 3~5 分钟节奏继续。
       </p>
-      <pre class="log show" id="taskLog" style="margin-top:10px;max-height:none;overflow:visible">点击「刷新日志」查看运行细节…</pre>
+      <pre class="log show" id="taskLog">点击「刷新日志」查看运行细节…</pre>
     </div>
   </section>
 
@@ -505,7 +510,7 @@
     </div>
     <div class="card-b">
       <p class="mono" id="xqStat" style="margin:0 0 12px;color:var(--muted);font-size:12px">—</p>
-      <div class="tbl-wrap">
+      <div class="tbl-wrap" id="xqWrap">
         <table>
           <thead>
             <tr>
@@ -1313,11 +1318,11 @@ $('#btnXqClear').onclick = async () => {
   toast(d.ok ? d.msg : (d.msg || '清空失败'), !d.ok);
   if (d.ok) loadXq(true);
 };
-// 页面往下拖到底就接着加载，不设固定分页；日志区也跟着页面滚，不做内层滚动
-window.addEventListener('scroll', () => {
-  const panel = document.querySelector('[data-panel="xq"]');
-  if (!panel || panel.hidden || !xqMore || xqLoading) return;
-  if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 160) loadXq(false);
+// 发帖队列各自内层滚动：拖到容器底部接着加载更早记录；日志框也各自内层滚动
+const xqWrap = $('#xqWrap');
+if (xqWrap) xqWrap.addEventListener('scroll', () => {
+  if (!xqMore || xqLoading) return;
+  if (xqWrap.scrollTop + xqWrap.clientHeight >= xqWrap.scrollHeight - 120) loadXq(false);
 }, {passive: true});
 
 // ---------- 配置 ----------
