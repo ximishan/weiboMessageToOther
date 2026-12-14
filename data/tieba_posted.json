@@ -4,13 +4,78 @@
     "post_url": "https://tieba.baidu.com/p/11290768505",
     "title": "《安安回家》TV 44 资源已备好",
     "at": 1765674900,
-    "note": "旧脚本发的，补录"
+    "note": "旧脚本发的，补录",
+    "status": "published",
+    "state": "与 616 同帖（重复抓取），已合并计数",
+    "published_at": 1797210948,
+    "published_at_str": "2026-12-14 09:15",
+    "core_name": "安安回家",
+    "forum": "短剧",
+    "own_pan_url": "https://pan.baidu.com/s/19nduz23wHz9CQ61gyQgAmg?pwd=8888",
+    "dup_of": "616"
   },
   "394": {
     "tid": "11290811623",
     "post_url": "https://tieba.baidu.com/p/11290811623",
     "title": "《春G学堂》12集完整版来啦",
     "at": 1765675796,
-    "note": "新链路验证，原始链接投喂 + 工作台转存"
+    "note": "新链路验证，原始链接投喂 + 工作台转存",
+    "status": "published",
+    "state": "已发帖（按工作台台账校准）",
+    "published_at": 1797211796,
+    "published_at_str": "2026-12-14 09:29",
+    "core_name": "春G学堂",
+    "forum": "短剧",
+    "own_pan_url": "https://pan.baidu.com/s/1slZCwg9DRCcEEiQJlbqIag?pwd=8888"
+  },
+  "410": {
+    "tid": "11290849294",
+    "post_url": "https://tieba.baidu.com/p/11290849294",
+    "title": "爱上男友的霸总爸爸 全集合集已备好",
+    "at": 1797212958,
+    "status": "published",
+    "state": "已发帖（按工作台台账校准）",
+    "published_at": 1797212502,
+    "published_at_str": "2026-12-14 09:41",
+    "core_name": "爱上男友的霸总爸爸",
+    "forum": "短剧",
+    "own_pan_url": "https://pan.baidu.com/s/1LNAPmwueopbUdrETt9oaBQ?pwd=8888"
+  },
+  "412": {
+    "tid": "11290872944",
+    "post_url": "https://tieba.baidu.com/p/11290872944",
+    "title": "可怜的社畜 04 资源已备好",
+    "at": 1797212958,
+    "status": "published",
+    "state": "已发帖（按工作台台账校准）",
+    "published_at": 1797212954,
+    "published_at_str": "2026-12-14 09:49",
+    "core_name": "可怜的社畜",
+    "forum": "短剧",
+    "own_pan_url": "https://pan.baidu.com/s/10xypts1aG_sZyVE2gqp97g?pwd=8888"
+  },
+  "616": {
+    "status": "published",
+    "state": "已发帖（按工作台台账校准）",
+    "tid": "11290768505",
+    "post_url": "https://tieba.baidu.com/p/11290768505",
+    "title": "《安安回家》TV 44 资源已备好",
+    "core_name": "安安回家",
+    "forum": "短剧",
+    "own_pan_url": "https://pan.baidu.com/s/19nduz23wHz9CQ61gyQgAmg?pwd=8888",
+    "published_at": 1797210948,
+    "published_at_str": "2026-12-14 09:15"
+  },
+  "802": {
+    "status": "published",
+    "state": "已发帖（按工作台台账校准）",
+    "tid": "11273149198",
+    "post_url": "https://tieba.baidu.com/p/11273149198",
+    "title": "《白昼与你》41集完整更新，追起来省事",
+    "core_name": "白昼与你",
+    "forum": "漫剧",
+    "own_pan_url": "https://pan.baidu.com/s/1mpYAhY5nIQ4ukaXfXqdhQQ?pwd=ept1",
+    "published_at": 1796786729,
+    "published_at_str": "2026-12-09 11:25"
   }
 }

@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -40,6 +41,11 @@ DEFAULT_API = "http://127.0.0.1:8899"
 DEFAULT_DB = r"D:/weibo-x-pipeline/data/state.db"
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_LEDGER = os.path.join(os.path.dirname(HERE), "data", "tieba_posted.json")
+# 工作台自己的发布台账（它每次发帖都会写）；--rebuild-ledger 从这里反查补录
+DEFAULT_WB_LEDGER = os.path.join(
+    os.environ.get("LOCALAPPDATA", os.path.expanduser("~/AppData/Local")),
+    "Anan", "TiebaWorkbench", "data", "published_posts.json",
+)
 
 PREFIX_RE = re.compile(r"^[A-Za-z]{1,2}-")
 BOOK_RE = re.compile(r"《([^》]+)》")
@@ -166,21 +172,270 @@ def build_text(rows: list[dict]) -> tuple[str, list[dict]]:
 # ---------------------------------------------------------------- 台账
 
 def load_ledger(path: str) -> dict:
-    if not os.path.exists(path):
-        return {}
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """读台账。主文件坏了就退到 .bak，再坏就重放 history.jsonl 的最后一条快照。"""
+    for p in (path, path + ".bak"):
+        if not os.path.exists(p):
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            continue
+    # 兜底：从追加式历史里捞最后一个完整快照
+    hist = ledger_history_path(path)
+    if os.path.exists(hist):
+        last = None
+        with open(hist, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line:
+                    last = line
+        if last:
+            try:
+                return json.loads(last).get("entries") or {}
+            except Exception:
+                pass
+    return {}
+
+
+def ledger_history_path(path: str) -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(path)), "tieba_posted_history.jsonl")
 
 
 def save_ledger(path: str, ledger: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    """原子写 + 滚动备份 + 追加式历史。
+
+    发帖记录是不可再生的（发了就发了，找不回 tid），所以:
+      1) 先写 .tmp，fsync 落盘，再 os.replace —— 断电不会留半个文件
+      2) 覆盖前把旧内容复制成 .bak
+      3) 每次变更往 history.jsonl 追加一整份快照，只增不改，误删主文件也能重建
+    """
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(ledger, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    if os.path.exists(path):
+        try:
+            shutil.copyfile(path, path + ".bak")
+        except Exception:
+            pass
     os.replace(tmp, path)
+    try:
+        with open(ledger_history_path(path), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": int(time.time()), "entries": ledger}, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception:
+        pass
+
+
+def published_log_path(ledger_path: str) -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(ledger_path)), "tieba_published.jsonl")
+
+
+def log_published(ledger_path: str, rec: dict) -> None:
+    """追加一条已发帖记录（一行一帖），只增不改。
+
+    主台账是一个 netdisk.id 一条、用来判重；这个 jsonl 是全量流水 ——
+    同一部剧被投多次、工作台换标题发多篇，全都在这里，一条不丢。
+    按 post_url 去重，同一个文件重放不会写重复行。
+    """
+    path = published_log_path(ledger_path)
+    url = rec.get("post_url")
+    if not url:
+        return
+    try:
+        seen = set()
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        seen.add(json.loads(line).get("post_url"))
+                    except Exception:
+                        pass
+        if url in seen:
+            return
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except Exception as e:
+        print(f"  写发帖流水失败：{type(e).__name__} {e}")
+
+
+def normalize_ledger(ledger: dict) -> bool:
+    """老台账条目只有 tid/post_url/title/at，补上 status/state，让新旧格式统一。"""
+    changed = False
+    for k, v in ledger.items():
+        if not isinstance(v, dict):
+            continue
+        if "status" in v:
+            continue
+        if v.get("post_url"):
+            v["status"] = "published"
+            v["state"] = "已发帖"
+            if not v.get("published_at") and v.get("at"):
+                v["published_at"] = v["at"]
+                v["published_at_str"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(v["at"]))
+        else:
+            v["status"] = "unknown"
+            v["state"] = "无回执"
+        changed = True
+    return changed
+
+
+def rebuild_ledger(args) -> int:
+    """从工作台自己的发布台账反查，把本地漏记的补回来。
+
+    工作台 published_posts.json 里每条都有 tid / post_url / title / core_name /
+    own_pan_url，它是真正执行发布的一方，比本地记录权威。本地台账丢了、
+    或者上次轮询被打断没记上，跑这个就能对齐。
+    """
+    wp = args.workbench_ledger
+    if not os.path.exists(wp):
+        print(f"找不到工作台台账：{wp}")
+        return 0
+    try:
+        d = json.load(open(wp, encoding="utf-8"))
+    except Exception as e:
+        print(f"读工作台台账失败：{e}")
+        return 0
+    recs = d.get("records") if isinstance(d, dict) else d
+    if isinstance(recs, dict):
+        recs = list(recs.values())
+    recs = [r for r in (recs or []) if isinstance(r, dict) and r.get("post_url")]
+    print(f"工作台台账 {len(recs)} 条")
+
+    ledger = load_ledger(args.ledger)
+    normalize_ledger(ledger)
+
+    rows = pick_rows(args.db, 0, None)
+    by_core: dict[str, str] = {}
+    for r in rows:
+        _t, core = drama_title(r.get("save_fid", ""), r.get("post_text") or "", fallback="")
+        if core:
+            by_core.setdefault(core, str(r["id"]))
+    by_own: dict[str, str] = {}
+    for k, v in ledger.items():
+        ou = (v.get("own_pan_url") or "").split("?")[0].rstrip("/")
+        if ou:
+            by_own[ou] = str(k)
+
+    added = 0
+    logged = 0
+    # 一个 netdisk.id 可能被工作台发成多篇（换标题、换吧），主台账只留最新那条做判重，
+    # 其余全部进 tieba_published.jsonl 流水，一条不丢
+    best: dict[str, dict] = {}
+    by_tid: dict[str, dict] = {}
+    by_url: dict[str, dict] = {}
+    for r in recs:
+        if r.get("tid"):
+            by_tid[str(r["tid"])] = r
+        if r.get("post_url"):
+            by_url[str(r["post_url"]).rstrip("/")] = r
+
+    # 先把本地已记条目的时间戳/标题按 tid 或 post_url 对齐到工作台的真实值
+    # （本地手写补录的 at 可能是错的，工作台的 published_at 才是准的）
+    for nid, v in list(ledger.items()):
+        t = str(v.get("tid") or "")
+        u = str(v.get("post_url") or "").rstrip("/")
+        r = by_tid.get(t) or by_url.get(u)
+        if r:
+            best[nid] = r
+
+    log_path = published_log_path(args.ledger)
+    for r in recs:
+        ou = (r.get("own_pan_url") or "").split("?")[0].rstrip("/")
+        core = str(r.get("core_name") or "").strip()
+        nid = by_own.get(ou) or by_core.get(core)
+        if not nid:
+            continue
+        before = os.path.getsize(log_path) if os.path.exists(log_path) else 0
+        log_published(args.ledger, {
+            "netdisk_id": nid,
+            "tid": str(r.get("tid") or ""),
+            "post_url": r.get("post_url"),
+            "title": r.get("title") or "",
+            "core_name": core,
+            "forum": r.get("forum_name") or "",
+            "own_pan_url": r.get("own_pan_url") or "",
+            "account": r.get("acc_id") or "",
+            "published_at": r.get("published_at"),
+            "published_at_str": r.get("published_time_str") or "",
+            "source": "workbench_ledger",
+        })
+        if os.path.exists(log_path) and os.path.getsize(log_path) != before:
+            logged += 1
+        cur_best = best.get(nid)
+        if not cur_best or (r.get("published_at") or 0) > (cur_best.get("published_at") or 0):
+            best[nid] = r
+
+    for nid, r in best.items():
+        cur = ledger.get(nid) or {}
+        core = str(r.get("core_name") or "").strip()
+        new = {
+            "status": "published",
+            "state": cur.get("state") if cur.get("dup_of") else "已发帖（按工作台台账校准）",
+            "tid": str(r.get("tid") or cur.get("tid") or ""),
+            "post_url": r.get("post_url") or cur.get("post_url"),
+            "title": r.get("title") or cur.get("title") or "",
+            "core_name": core or cur.get("core_name", ""),
+            "forum": r.get("forum_name") or cur.get("forum", ""),
+            "own_pan_url": r.get("own_pan_url") or cur.get("own_pan_url", ""),
+            "published_at": r.get("published_at") or cur.get("published_at"),
+            "published_at_str": r.get("published_time_str") or cur.get("published_at_str"),
+        }
+        if all(cur.get(k) == v for k, v in new.items()) and "error" not in cur:
+            continue
+        cur.update(new)
+        cur.pop("error", None)
+        ledger[nid] = cur
+        added += 1
+        print(f"  校准 [{nid}] {str(cur.get('title'))[:32]} | {cur.get('published_at_str')} | {cur.get('post_url')}")
+
+    # 同一条帖子被两个 netdisk.id 记到（重复抓取）时，只保留 id 小的那条，
+    # 其余标 dup_of，保留痕迹但不重复计数
+    seen_url: dict[str, str] = {}
+    for nid in sorted((k for k in ledger if k.isdigit()), key=int):
+        v = ledger[nid]
+        u = str(v.get("post_url") or "").rstrip("/")
+        if not u:
+            continue
+        if u in seen_url:
+            if v.get("dup_of") == seen_url[u]:
+                continue
+            v["dup_of"] = seen_url[u]
+            v["state"] = f"与 {seen_url[u]} 同帖（重复抓取），已合并计数"
+            print(f"  合并 [{nid}] -> [{seen_url[u]}] {u}")
+        else:
+            seen_url[u] = nid
+
+    save_ledger(args.ledger, ledger)
+    print(f"校准 {added} 条 | 流水新增 {logged} 条 | 台账现有 {len(ledger)} 条")
+    print(f"主台账 {args.ledger}\n全量流水 {log_path}")
+    return added
+
+
+def should_send(ledger: dict, nid) -> bool:
+    """台账里没有 -> 要发。
+
+    已经记过的一律跳过，包括 pending / unknown —— 那两种表示"可能已经发出去了，
+    只是没拿到回执"。宁可漏发一条，也不重复发（重复发会被吧务当刷屏）。
+    只有明确 failed 且没拿到 post_url 的，才允许重试。
+    """
+    e = ledger.get(str(nid))
+    if e is None:
+        return True
+    return e.get("status") == "failed" and not e.get("post_url")
 
 
 # ---------------------------------------------------------------- 三段流程
@@ -229,8 +484,13 @@ def start_batch(api: str, items: list[dict], cookie: str, imin: int, imax: int, 
     )
 
 
-def wait_batch(api: str, timeout: int = 3600, interval: int = 15) -> dict:
-    """轮询到 running=false。工作台按条间隔发，条数多时很久，timeout 给够。"""
+def wait_batch(api: str, timeout: int = 3600, interval: int = 15, on_progress=None) -> dict:
+    """轮询到 running=false。工作台按条间隔发，条数多时很久，timeout 给够。
+
+    on_progress(st) 每轮都会拿到当前状态 —— 调用方据此把已经出结果的条目
+    **立刻**写进台账。这样进程被 Ctrl-C / 关机 / 崩溃打断时，已经发出去的
+    帖子不会丢记录，下次重跑也就不会重复发。
+    """
     t0 = time.time()
     last = ""
     while True:
@@ -240,6 +500,11 @@ def wait_batch(api: str, timeout: int = 3600, interval: int = 15) -> dict:
             print(f"  [poll] 读状态失败：{type(e).__name__} {e}")
             time.sleep(interval)
             continue
+        if on_progress:
+            try:
+                on_progress(st)
+            except Exception as e:
+                print(f"  [poll] 落盘失败：{type(e).__name__} {e}")
         # 字段名是 completed / succeeded / failed，不是 done；current_title 结束时为空
         cur = f"{st.get('completed')}/{st.get('total')} ok={st.get('succeeded')} fail={st.get('failed')} {str(st.get('current_title') or '')[:24]}"
         if cur != last:
@@ -330,33 +595,118 @@ def process_batch(api: str, rows: list[dict], args, ledger: dict) -> int:
     if imin != args.interval_min or imax != args.interval_max:
         print(f"  间隔按工作台配置对齐：{args.interval_min}~{args.interval_max} -> {imin}~{imax} 秒")
 
+    # ---- 发帖前先落 pending：这批一旦交给工作台，就可能真的发出去了。
+    # 进程之后被杀，靠 pending 也能知道"投过、可能已发"，不会重发一遍。
+    title2id: dict[str, str] = {}
+    batch_ids: list[str] = []
+    for i in ready:
+        key = (i.get("pan_url") or "").split("?")[0].rstrip("/")
+        nid = url2id.get(key)
+        if not nid:
+            continue
+        nid = str(nid)
+        title = str(i.get("publish_title") or i.get("title") or "")
+        title2id[title] = nid
+        batch_ids.append(nid)
+        ledger[nid] = {
+            "status": "pending",
+            "state": "已提交工作台，等回执",
+            "title": title,
+            "core_name": str(i.get("core_name") or ""),
+            "forum": str(i.get("target_forum") or ""),
+            "pan_url": key,
+            "own_pan_url": str(i.get("own_pan_url") or ""),
+            "submitted_at": int(time.time()),
+            "submitted_at_str": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+    save_ledger(args.ledger, ledger)
+    print(f"  台账已记 {len(batch_ids)} 条 pending（发帖前落盘）")
+
     res = start_batch(api, ready, cookie, imin, imax, args.headless)
     print("  batch/start ->", json.dumps(res, ensure_ascii=False)[:260])
     if not res.get("success"):
+        for nid in batch_ids:
+            e = ledger.get(nid) or {}
+            if e.get("status") == "pending":
+                e.update({"status": "failed", "state": "未起任务", "error": str(res.get("message"))[:200]})
+                ledger[nid] = e
+        save_ledger(args.ledger, ledger)
         return 0
 
-    st = wait_batch(api)
+    def flush(st: dict) -> None:
+        """把当前状态里已经出结果的条目立刻写进台账。每轮都调。"""
+        changed = False
+        # results 的元素是 {id, success, post_url, error, item:{...}}，标题在 item 里
+        for r in (st.get("results") or []):
+            it = r.get("item") or {}
+            title = str(it.get("publish_title") or r.get("title") or it.get("title") or "")
+            key = (it.get("pan_url") or "").split("?")[0].rstrip("/")
+            nid = url2id.get(key) or title2id.get(title)
+            if not nid:
+                continue
+            nid = str(nid)
+            cur = ledger.get(nid) or {}
+            post_url = r.get("post_url") or ""
+            if r.get("success") and post_url:
+                if cur.get("post_url") == post_url:
+                    continue
+                cur.update({
+                    "status": "published",
+                    "state": "已发帖",
+                    "tid": post_url.rstrip("/").split("/")[-1],
+                    "post_url": post_url,
+                    "title": title or cur.get("title"),
+                    "published_at": int(time.time()),
+                    "published_at_str": time.strftime("%Y-%m-%d %H:%M:%S"),
+                })
+                cur.pop("error", None)
+                ledger[nid] = cur
+                log_published(args.ledger, {
+                    "netdisk_id": nid,
+                    "tid": cur.get("tid"),
+                    "post_url": post_url,
+                    "title": cur.get("title"),
+                    "core_name": cur.get("core_name"),
+                    "forum": cur.get("forum"),
+                    "own_pan_url": cur.get("own_pan_url"),
+                    "published_at": cur.get("published_at"),
+                    "published_at_str": cur.get("published_at_str"),
+                    "source": "bridge",
+                })
+                changed = True
+            elif not r.get("success"):
+                err = str(r.get("error") or r.get("short_error") or "")
+                if err and cur.get("error") != err:
+                    cur.update({"status": "failed", "state": "发帖失败", "error": err[:300]})
+                    ledger[nid] = cur
+                    changed = True
+        if changed:
+            save_ledger(args.ledger, ledger)
+
+    st = wait_batch(api, on_progress=flush)
+    flush(st)
+
+    # 轮询超时/提前退出时，仍挂 pending 的标记为 unknown —— 不当作已发，也不当作没发
+    stuck = 0
+    for nid in batch_ids:
+        e = ledger.get(nid) or {}
+        if e.get("status") == "pending":
+            e.update({"status": "unknown", "state": "工作台未回执，需人工核验"})
+            ledger[nid] = e
+            stuck += 1
+    save_ledger(args.ledger, ledger)
+
     ok = 0
-    # results 的元素是 {id, success, post_url, error, item:{...}}，标题在 item 里
     for r in (st.get("results") or []):
         it = r.get("item") or {}
         title = str(it.get("publish_title") or r.get("title") or it.get("title") or "")
-        post_url = r.get("post_url") or ""
-        if r.get("success") and post_url:
-            key = (it.get("pan_url") or "").split("?")[0].rstrip("/")
-            nid = url2id.get(key)
-            if nid:
-                ledger[str(nid)] = {
-                    "tid": post_url.rstrip("/").split("/")[-1],
-                    "post_url": post_url,
-                    "title": title,
-                    "at": int(time.time()),
-                }
-                ok += 1
-            print(f"  🎉 {title[:28]} -> {post_url}")
-        elif not r.get("success"):
+        if r.get("success") and r.get("post_url"):
+            ok += 1
+            print(f"  🎉 {title[:28]} -> {r['post_url']}")
+        else:
             print(f"  ✗ {title[:28]} | {str(r.get('error') or r.get('short_error'))[:100]}")
-    save_ledger(args.ledger, ledger)
+    if stuck:
+        print(f"  ⚠ {stuck} 条未拿到回执（台账记 unknown），去工作台页面核一下再决定是否重发")
     print(f"  本批成功 {ok} / {len(ready)}")
     return ok
 
@@ -435,16 +785,44 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--backfill", action="store_true",
                     help="常驻模式下也补投存量（默认只投启动后新抓到的）")
     ap.add_argument("--stop", action="store_true", help="停掉正在跑的 --watch 实例（读 data/tieba_feed.pid）")
+    ap.add_argument("--show-ledger", action="store_true", help="打印台账全部记录")
+    ap.add_argument("--rebuild-ledger", action="store_true",
+                    help="从工作台 published_posts.json 反查，把本地漏记的已发帖补回来")
+    ap.add_argument("--workbench-ledger", default=DEFAULT_WB_LEDGER,
+                    help="工作台发布台账路径（published_posts.json）")
     args = ap.parse_args(argv)
 
     if args.reset_ledger and os.path.exists(args.ledger):
+        # 不直接删：先留一份带时间戳的副本，误清也能捞回来
+        bak = f"{args.ledger}.reset.{time.strftime('%Y%m%d_%H%M%S')}"
+        shutil.copyfile(args.ledger, bak)
         os.remove(args.ledger)
-        print(f"已清空台账 {args.ledger}")
+        print(f"已清空台账 {args.ledger}（原文件留档 {os.path.basename(bak)}）")
 
     ids = [int(x) for x in args.ids.split(",") if x.strip().isdigit()] if args.ids else None
 
     if args.stop:
         return stop_watch(args)
+
+    if args.show_ledger:
+        led = load_ledger(args.ledger)
+        normalize_ledger(led)
+        rows = sorted(led.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0)
+        print(f"台账 {args.ledger} | {len(rows)} 条\n")
+        print(f"{'id':>5} {'状态':<10} {'时间':<17} 标题 / 帖子")
+        print("-" * 100)
+        for k, v in rows:
+            st = str(v.get("status") or "?")
+            ts = str(v.get("published_at_str") or v.get("submitted_at_str") or "-")[:16]
+            print(f"{k:>5} {st:<10} {ts:<17} {str(v.get('title'))[:40]}")
+            if v.get("post_url"):
+                print(f"{'':>5} {'':<10} {'':<17} {v['post_url']}")
+            elif v.get("error"):
+                print(f"{'':>5} {'':<10} {'':<17} ERR {str(v['error'])[:60]}")
+        return 0
+
+    if args.rebuild_ledger:
+        return rebuild_ledger(args)
 
     if args.watch > 0:
         # 基线：启动时库里最大的 id。只投「基线之后」新抓到的，
@@ -472,11 +850,13 @@ def main(argv: list[str] | None = None) -> int:
         seen_empty = 0
         while True:
             ledger = load_ledger(args.ledger)
+            if normalize_ledger(ledger):
+                save_ledger(args.ledger, ledger)
             rows = pick_rows(args.db, 0, ids)
             if args.backfill:
-                todo = [r for r in rows if str(r["id"]) not in ledger]
+                todo = [r for r in rows if should_send(ledger, r["id"])]
             else:
-                todo = [r for r in rows if r["id"] > baseline and str(r["id"]) not in ledger]
+                todo = [r for r in rows if r["id"] > baseline and should_send(ledger, r["id"])]
             if todo:
                 cap = args.watch_max or len(todo)
                 todo = todo[:cap]
@@ -498,7 +878,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     ledger = load_ledger(args.ledger)
-    todo = [r for r in rows if str(r["id"]) not in ledger]
+    if normalize_ledger(ledger):
+        save_ledger(args.ledger, ledger)
+    todo = [r for r in rows if should_send(ledger, r["id"])]
     print(f"取到 {len(rows)} 条百度记录 | 台账已投 {len(ledger)} | 本次待投 {len(todo)}")
     if not todo:
         print("全部已投过。要重发加 --reset-ledger，或指定 --ids")

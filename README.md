@@ -705,6 +705,38 @@ stop_tieba.cmd       停止（读 data/tieba_feed.pid，不按窗口标题瞎猜
 
 日志在 `data/tieba_feed.log`。要连存量一起补投，加 `--backfill`。
 
+**发帖记录怎么存（三层，丢不掉）**
+
+发出去的帖子找不回 tid，所以记录按三层落盘，任何一层坏了都能重建：
+
+| 文件 | 作用 | 写时机 |
+|---|---|---|
+| `data/tieba_posted.json` | 主台账，一个 `netdisk_links.id` 一条，用来判重 | 发帖**前**记 `pending`，拿到回执立刻改 `published`，每轮轮询都落盘 |
+| `data/tieba_posted.json.bak` | 上一版主台账 | 每次覆盖前自动复制 |
+| `data/tieba_posted_history.jsonl` | 每次变更存一整份快照，只增不改 | 每次 `save_ledger` |
+| `data/tieba_published.jsonl` | 全量发帖流水，一行一帖 | 每发出一条追加一行，按 `post_url` 去重 |
+
+为什么分两层台账：同一部剧工作台可能换标题发多篇（实测《白昼与你》发了 9 篇），
+一个 id 存不下。主台账只留最新一条做判重，全部帖子进 `tieba_published.jsonl`，一条不丢。
+
+写入一律 `写 .tmp → fsync → os.replace`，断电不会留半个文件。
+
+```bash
+# 看台账现状
+python tools/tieba_bridge.py --show-ledger
+
+# 台账丢了 / 上次轮询被打断 → 从工作台自己的 published_posts.json 反查补录
+python tools/tieba_bridge.py --rebuild-ledger
+```
+
+`--rebuild-ledger` 按 `tid` / `post_url` 精确匹配，再用 `own_pan_url` / `core_name` 兜底，
+顺手校准时间戳（本地手写的 `at` 可能是错的，工作台的 `published_at` 才是准的），
+并把重复抓取导致的一帖多 id 标成 `dup_of` 合并计数。它是幂等的，跑几次结果一样。
+
+**状态字段**：`pending`（已交工作台等回执）/ `published` / `failed`（可重试）/
+`unknown`（工作台没回执，需人工核验）。判重规则是：只有 `failed` 且没有 `post_url` 的才允许重发，
+`pending` / `unknown` 一律跳过 —— 宁可漏一条，不重复发（重复发会被吧务当刷屏）。
+
 **它做了什么**
 
 ```
