@@ -678,7 +678,54 @@ UPDATE posts SET attempts=0, status='failed' WHERE mid='...';
 
 ---
 
-## 十五、已知边界
+## 十五、贴吧投喂（可选，本地不转存）
+
+想同时发贴吧时，不用自己转存网盘 —— 直接把抓到的**原始链接**扔给「阿楠贴吧工作台」，
+转存 / 换链 / AI 改写 / 发帖全由它做。本地只负责把内容递过去。
+
+**前提**：工作台在跑（`AnanTieba.exe`，`127.0.0.1:8899` 在监听），界面里已导入贴吧 cookie。
+
+```bash
+# 看会投什么（不 prepare 不发布，纯读库）
+python tools/tieba_bridge.py --plan
+
+# 真发 5 条试试
+python tools/tieba_bridge.py --limit 5 --publish --yes
+
+# 全量（71 条）—— 工作台按 5~8 分钟一条排，跑完要小半天
+python tools/tieba_bridge.py --publish --yes --batch-size 5
+```
+
+**常驻模式（推荐）**: 抓取照常跑，投喂进程每 5 分钟扫一次库，有新百度条目就送过去。
+
+```
+start_tieba.cmd      启动（只投启动之后新抓到的，不碰存量）
+stop_tieba.cmd       停止（读 data/tieba_feed.pid，不按窗口标题瞎猜）
+```
+
+日志在 `data/tieba_feed.log`。要连存量一起补投，加 `--backfill`。
+
+**它做了什么**
+
+```
+state.db(netdisk_links)  ──►  /api/parse_text          原文拼块，它自己剔掉非百度
+     ↑ 只读，不改库            /api/pipeline/prepare     do_transfer=True：转存 + 换链 + AI 改写
+                                /api/publish/batch/start  批量发帖
+                                /api/publish/batch/status 轮询结果，回填台账
+```
+
+**几个已踩过的坑**
+
+- `/api/config` 的 `cookie` 在**顶层**，`config` 这个键本身是 `null`。按 `resp["config"]["cookie"]` 取会拿到空。
+- 轮询字段是 `completed` / `succeeded` / `failed`，不是 `done`；`results[].item` 才是完整条目，标题在 `item.publish_title` 里。
+- `--interval-min` 传小于工作台配置的 `publish_interval_min`（默认 300）会被它抬回去，脚本会打印实际生效值。
+- **干跑也会真转存** —— 只要进了 `prepare` 就占工作台的盘和额度。想零消耗只能用 `--plan`。
+- 台账 `data/tieba_posted.json` 按 `netdisk_links.id` 去重，重跑不会重复发。Redis 里的老帖子要补录，手写这个文件即可。
+- 标题优先取 `save_fid` 的书名号，其次取微博原文的书名号，再次取原文最长一行。抓取时被截成 `1214`、`可怜的` 这种目录名，靠后两级补回来。
+
+---
+
+## 十六、已知边界
 
 - 自动转存走网盘管家适配器（夸克 / 百度 / 迅雷），未启用 `netdisk.pk` 时回落夸克 CLI
 - 百度非会员有转存文件数上限；迅雷 SSO 过期需在网盘管家界面重新扫码
@@ -701,9 +748,12 @@ weibo-x-pipeline/
 ├── requirements.txt
 ├── start_all.cmd         双击起 web + watch（pythonw + WMI，零窗口）
 ├── start_web.cmd / start_watch.cmd / start_bg.cmd / stop_all.cmd
+├── start_tieba.cmd       贴吧投喂常驻（只投新抓到的，见「十五、贴吧投喂」）
+├── stop_tieba.cmd        按 pid 文件停掉投喂进程
 ├── tools/
 │   ├── start_bg.ps1      后台启动（WMI Win32_Process.Create，脱离终端 Job）
 │   ├── stop_bg.ps1       按命令行匹配停掉 web / watch
+│   ├── tieba_bridge.py   投喂贴吧工作台：parse_text → prepare(转存换链改写) → batch/start，本地不转存
 │   ├── x_autopost.user.js  Tampermonkey 脚本：x.com 页面内发帖（browser 模式）
 │   ├── pk_extract.py     从网盘管家 EXE 抽出适配模块到 vendor/pankeeper/
 │   ├── pk_bridge.py      Python 3.12 常驻 JSON Lines 桥接进程
