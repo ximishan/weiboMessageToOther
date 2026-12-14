@@ -638,7 +638,7 @@ SELECT mid, provider, url, transfer_url, status, msg FROM netdisk_links;
 SELECT id, mid, status, result_url, error FROM x_jobs ORDER BY id DESC LIMIT 20;
 ```
 
-**`posts.status`**：`new` 待处理 / `skipped` 无网盘链接 / `transferred` 仅转存（dry-run）/ `posted` 已发 / `failed` 失败 / `expired` 旧版时间闸留下的状态（现在也当待处理补发）
+**`posts.status`**：`new` 待处理 / `skipped` 无网盘链接 / `fetched` 仅抓取（`x.enabled=false` 时链接已入库、不转存不发帖） / `transferred` 仅转存（dry-run）/ `posted` 已发 / `failed` 失败 / `expired` 旧版时间闸留下的状态（现在也当待处理补发）
 
 失败自动重试，`attempts` 到 3 停止。改完原因后复活：
 
@@ -680,6 +680,20 @@ UPDATE posts SET attempts=0, status='failed' WHERE mid='...';
 
 ## 十五、贴吧投喂（可选，本地不转存）
 
+### 先关掉 X 那条线（只抓不发）
+
+```json
+"x": { "enabled": false }
+```
+
+`x.enabled=false` 时整条 X 线停用，但抓取照跑：
+
+- `posts.status` 走到 `fetched` 就收工 —— 链接写进 `netdisk_links`，不转存、不配图、不组文案、不入 `x_jobs`
+- `/api/xq/next` 直接回 `hold: X 发帖已停用（x.enabled=false）`，优先级高于 `auto_post`：即使界面点「开始任务」把 auto_post 重新打开，堆着的 pending 也一条都派不出去
+- 抓取窗口、指纹去重、Cookie 池、汇总帖展开全部保持原样
+
+改完要重启才生效（`stop_all.cmd` → `start_all.cmd`）。想让 X 恢复：删掉这一行或改回 `true`。
+
 想同时发贴吧时，不用自己转存网盘 —— 直接把抓到的**原始链接**扔给「阿楠贴吧工作台」，
 转存 / 换链 / AI 改写 / 发帖全由它做。本地只负责把内容递过去。
 
@@ -699,11 +713,20 @@ python tools/tieba_bridge.py --publish --yes --batch-size 5
 **常驻模式（推荐）**: 抓取照常跑，投喂进程每 5 分钟扫一次库，有新百度条目就送过去。
 
 ```
-start_tieba.cmd      启动（只投启动之后新抓到的，不碰存量）
+start_tieba.cmd      启动（只投基线之后新抓到的，不碰存量）
 stop_tieba.cmd       停止（读 data/tieba_feed.pid，不按窗口标题瞎猜）
 ```
 
 日志在 `data/tieba_feed.log`。要连存量一起补投，加 `--backfill`。
+
+**基线落盘在 `data/tieba_baseline`**（内容是已投到的 `netdisk_links.id`）。不放内存里，是因为
+watch 进程一重启、或者机器重启，内存基线就从"当前最大 id"重新算 —— 停机期间抓到的条目全部
+被当成存量，永久漏投。重置基线用 `python tools/tieba_bridge.py --watch 300 --reset-baseline`。
+
+启动走 `tools/launch_tieba.py` 而不是 `start ... >> log`：cmd 的 start 会吞掉子进程输出
+（日志常年 0 字节），而 PowerShell 的 `Start-Process -RedirectStandardOutput` 在本机会崩
+（环境变量 `HTTPS_PROXY` / `https_proxy` 大小写冲突）。launcher 用 `subprocess` +
+`DETACHED_PROCESS`，父子脱钩、stdout 直接绑文件。
 
 **发帖记录怎么存（三层，丢不掉）**
 
@@ -786,6 +809,7 @@ weibo-x-pipeline/
 │   ├── start_bg.ps1      后台启动（WMI Win32_Process.Create，脱离终端 Job）
 │   ├── stop_bg.ps1       按命令行匹配停掉 web / watch
 │   ├── tieba_bridge.py   投喂贴吧工作台：parse_text → prepare(转存换链改写) → batch/start，本地不转存
+│   ├── launch_tieba.py   脱终端启动投喂（subprocess + DETACHED_PROCESS，输出直写日志）
 │   ├── x_autopost.user.js  Tampermonkey 脚本：x.com 页面内发帖（browser 模式）
 │   ├── pk_extract.py     从网盘管家 EXE 抽出适配模块到 vendor/pankeeper/
 │   ├── pk_bridge.py      Python 3.12 常驻 JSON Lines 桥接进程

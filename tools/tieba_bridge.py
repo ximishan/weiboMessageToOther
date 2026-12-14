@@ -717,6 +717,15 @@ def pid_path(ledger: str) -> str:
     return os.path.join(os.path.dirname(os.path.abspath(ledger)), "tieba_feed.pid")
 
 
+def baseline_path(ledger: str) -> str:
+    """常驻模式的投喂基线（已投到哪个 netdisk_links.id）。
+
+    单独落一个文件而不是塞进 ledger：ledger 的键必须全是数字 id，
+    混进非数字键会让 --show-ledger / 判重循环多绕一圈。
+    """
+    return os.path.join(os.path.dirname(os.path.abspath(ledger)), "tieba_baseline")
+
+
 def stop_watch(args) -> int:
     """杀 --watch 实例：读 pid 文件，taskkill。纯 python，不依赖外部命令。"""
     pf = pid_path(args.ledger)
@@ -784,6 +793,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--watch-max", type=int, default=5, help="常驻模式每轮最多投几条，默认 5")
     ap.add_argument("--backfill", action="store_true",
                     help="常驻模式下也补投存量（默认只投启动后新抓到的）")
+    ap.add_argument("--reset-baseline", action="store_true",
+                    help="把投喂基线重置为当前库内最大 id（只影响 --watch）")
     ap.add_argument("--stop", action="store_true", help="停掉正在跑的 --watch 实例（读 data/tieba_feed.pid）")
     ap.add_argument("--show-ledger", action="store_true", help="打印台账全部记录")
     ap.add_argument("--rebuild-ledger", action="store_true",
@@ -825,18 +836,36 @@ def main(argv: list[str] | None = None) -> int:
         return rebuild_ledger(args)
 
     if args.watch > 0:
-        # 基线：启动时库里最大的 id。只投「基线之后」新抓到的，
-        # 避免一启动就把存量 70 多条全转存一遍（工作台盘吃不消，发帖也要排 6 小时）
+        # 基线：只投「基线之后」新抓到的，避免一启动就把存量 70 多条全转存一遍
+        # （工作台盘吃不消，发帖也要排 6 小时）。
+        # 基线落盘在 data/tieba_baseline：进程重启、机器重启都沿用它，
+        # 否则每次重启都会把停机期间抓到的条目当成存量，永久漏投。
         base_rows = pick_rows(args.db, 0, None)
-        baseline = max((r["id"] for r in base_rows), default=0)
+        cur_max = max((r["id"] for r in base_rows), default=0)
+        bfile = baseline_path(args.ledger)
+        if args.reset_baseline:
+            baseline = cur_max
+            print(f"基线已重置为当前最大 id={baseline}")
+        else:
+            try:
+                baseline = int(open(bfile, encoding="ascii").read().strip())
+            except Exception:
+                baseline = 0
+            if baseline <= 0:
+                baseline = cur_max
+        os.makedirs(os.path.dirname(bfile), exist_ok=True)
+        with open(bfile, "w", encoding="ascii") as f:
+            f.write(str(baseline))
         backlog = len([r for r in base_rows if str(r["id"]) not in load_ledger(args.ledger)])
-        print(f"常驻模式 | 每 {args.watch}s 扫一次 | 基线 id={baseline}")
+        print(f"常驻模式 | 每 {args.watch}s 扫一次 | 基线 id={baseline}（{bfile}）")
         print(f"存量未投 {backlog} 条（不自动补投，要用 --backfill 或直接跑一次不带 --watch 的）")
         pf = pid_path(args.ledger)
         # 已有实例在跑就别再起一个：两个 watch 会同时投同一批，工作台会重复转存
         if os.path.exists(pf):
             try:
                 old = int(open(pf).read().strip())
+                if old == os.getpid():
+                    raise ValueError("own pid")
                 out = os.popen(f'tasklist /FI "PID eq {old}" /FO CSV /NH').read()
                 if "python" in out.lower():
                     print(f"已有实例在跑（pid {old}），先 --stop 或 stop_tieba.cmd")
@@ -864,6 +893,8 @@ def main(argv: list[str] | None = None) -> int:
                 run_once(args.api, todo, args, ledger)
                 for r in todo:
                     baseline = max(baseline, r["id"])
+                with open(baseline_path(args.ledger), "w", encoding="ascii") as f:
+                    f.write(str(baseline))
                 seen_empty = 0
             else:
                 seen_empty += 1

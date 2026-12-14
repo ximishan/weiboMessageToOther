@@ -347,6 +347,16 @@ class Pipeline:
         for l in links:
             self.store.add_link(mid, l.provider, l.url, l.passcode)
 
+        # X 停发模式（x.enabled=false）：链接抽完就收工。
+        # 后续转存、换链、配图、组文案、入 x_jobs 全部跳过 —— 贴吧那条线直接读
+        # netdisk_links 原始链接，转存换链由贴吧工作台自己做，这里做了也是白占盘。
+        # 状态用 fetched，不进 pending_posts 的取数集合（new/failed/held/expired），
+        # 所以不会每轮被重新捞起来空转。
+        if not (self.cfg.get("x") or {}).get("enabled", True):
+            self.store.set_post_status(mid, "fetched", "仅抓取：链接已入库，发布交给贴吧")
+            log.info("mid=%s 仅抓取，%d 条链接入库供贴吧投喂", mid, len(links))
+            return Result(mid, "fetched", f"{len(links)} 条链接入库")
+
         # 1) 转存：三个盘都转，各自发我方分享，最后一起挂到 X 上
         dry = bool(self.cfg["runtime"].get("dry_run"))
         multi = bool(self.cfg["netdisk"].get("publish_all_pans", True))

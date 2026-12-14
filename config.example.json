@@ -66,6 +66,7 @@
     "publish_all_pans": true
   },
   "x": {
+    "enabled": true,
     "mode": "browser",
     "cookie_mode": {
       "auth_token": "",

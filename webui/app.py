@@ -751,7 +751,13 @@ def api_xq_next():
     q = _xq()
     try:
         q.beat()
-        b = (C.load().get("x") or {}).get("browser") or {}
+        cfg = C.load()
+        # x.enabled=false：整条 X 线停用。优先级高于 auto_post —— 界面点「开始任务」
+        # 会把 auto_post 强制打开，但这里仍然一条都不派，避免旧队列被翻出来发。
+        if not (cfg.get("x") or {}).get("enabled", True):
+            return jsonify({"ok": True, "job": None, "hold": "X 发帖已停用（x.enabled=false）",
+                            "stats": q.stats()})
+        b = (cfg.get("x") or {}).get("browser") or {}
         if not b.get("auto_post", True):
             return jsonify({"ok": True, "job": None, "hold": "auto_post 已关闭",
                             "stats": q.stats()})
@@ -853,7 +859,9 @@ def api_task_start():
     upd["runtime"] = {"last_task": {"url": str(raw).strip(), "uid": uid,
                                     "at": int(time.time())}}
     # 开始任务即自动发 X：不再有手动开关，点开始就开闸
-    upd["x"] = {"browser": {"auto_post": True}}
+    # 例外：x.enabled=false（只抓取、发布交给贴吧）时不开闸
+    if (cfg.get("x") or {}).get("enabled", True):
+        upd["x"] = {"browser": {"auto_post": True}}
     save_cfg(upd)
     log.info("任务控制：开始 UID=%s（%s），已记住本次任务，自动发帖已开", uid,
              "新增监控" if added else "已在监控列表")
@@ -1126,11 +1134,12 @@ def _auto_resume_watch() -> None:
             return
         uids = C.weibo_uids(c)
         # 恢复上次任务时同样自动开闸，「开始即自动发」，无需另点开关
+        # x.enabled=false 时只恢复抓取，不开闸
+        gate = {"x": {"browser": {"auto_post": True}}} if (c.get("x") or {}).get("enabled", True) else {}
         if uid not in uids:
-            save_cfg({"weibo": {"uids": uids + [uid]},
-                     "x": {"browser": {"auto_post": True}}})
-        else:
-            save_cfg({"x": {"browser": {"auto_post": True}}})
+            save_cfg({"weibo": {"uids": uids + [uid]}, **gate})
+        elif gate:
+            save_cfg(gate)
         ps1 = ROOT / "tools" / "start_bg.ps1"
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         r = subprocess.run(
